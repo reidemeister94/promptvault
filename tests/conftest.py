@@ -13,12 +13,13 @@ collect_ignore = ["visual_test.py"]
 
 
 @pytest.fixture(autouse=True)
-def _isolate_codex(monkeypatch, tmp_path):
-    """Pin Codex sessions to a nonexistent path so no test reads the real ~/.codex.
+def _isolate_agent_sources(monkeypatch, tmp_path):
+    """Pin Codex and Antigravity to nonexistent paths so no test reads ~/.codex or ~/.gemini.
 
-    Tests that exercise Codex ingestion override this with their own fixture path.
+    Tests that exercise Codex or Antigravity ingestion override this with their own path.
     """
     monkeypatch.setenv("PROMPTVAULT_CODEX_SESSIONS", str(tmp_path / "no-codex"))
+    monkeypatch.setenv("PROMPTVAULT_ANTIGRAVITY", str(tmp_path / "no-antigravity"))
 
 
 @pytest.fixture
