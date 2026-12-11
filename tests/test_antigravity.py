@@ -183,8 +183,12 @@ class TestLoadAntigravitySummaries:
 class TestAntigravityRoots:
     def test_relative_root_is_made_absolute(self, monkeypatch, tmp_path):
         monkeypatch.chdir(tmp_path)
-        monkeypatch.setenv("PROMPTVAULT_ANTIGRAVITY", os.pathsep.join(["rel/ag", "", "/abs/ag"]))
-        assert antigravity_roots() == [tmp_path / "rel" / "ag", Path("/abs/ag")]
+        # Built from tmp_path: "/abs/ag" is not absolute on Windows (no drive letter).
+        absolute = tmp_path / "abs" / "ag"
+        monkeypatch.setenv(
+            "PROMPTVAULT_ANTIGRAVITY", os.pathsep.join(["rel/ag", "", str(absolute)])
+        )
+        assert antigravity_roots() == [tmp_path / "rel" / "ag", absolute]
 
 
 class TestSyncMainWithAntigravity:
