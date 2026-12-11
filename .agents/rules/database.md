@@ -5,12 +5,13 @@ paths:
 
 # Data model & storage
 
-## Sources (both merged into one vault + DB)
+## Sources (all merged into one vault + DB)
 
 - **Claude Code** — `~/.claude/history.jsonl` (flat prompt log, ms timestamps). `source='claude-code'`. Sync retains referenced paste-cache text under `PROMPTVAULT_OUTPUT/pastes/` for future rebuilds.
 - **Codex** — `~/.codex/sessions/**/rollout-*.jsonl` (auto-detected if present). User prompts = `event_msg`/`user_message` records; project = `session_meta.payload.cwd`; ISO timestamps → ms. `source='codex'`. Flat `~/.codex/history.jsonl` is NOT used (no project, ts in seconds).
+- **Antigravity** — roots `~/.gemini/antigravity` (desktop app) and `~/.gemini/antigravity-cli` (`agy`), same layout. One SQLite per conversation, `conversations/<uuid>.db`; table `steps`, user prompt = `step_type=14`, `step_payload` = undocumented protobuf (decoded by a stdlib walker). Text = field 19.2; older steps lack it, so join the 19.3 parts (1 = text, 2.27.1.1 = skill name → `/name`). Timestamp = 5.1 (seconds + nanos). Project = first `workspace_uris` entry and display name = `title` (desktop only; CLI leaves it empty) in `conversation_summaries.db`. Opened `mode=ro` (not `immutable`): recent steps live in the WAL. Fallback source if the protobuf breaks: `brain/<id>/.system_generated/logs/transcript_full.jsonl` `USER_INPUT` records. Subagent conversations have no type-14 steps, so they drop out. An unreadable DB is skipped with a stderr warning. `source='antigravity'`.
 
-Session IDs are disjoint UUIDs across tools → `main()` merges the two session maps by `session_id`; `source` is the discriminator (a column + a markdown tag + an fzf badge/filter), never a namespace prefix.
+Session IDs are disjoint UUIDs across tools → `main()` merges the session maps by `session_id`; `source` is the discriminator (a column + a markdown tag + an fzf badge/filter), never a namespace prefix.
 
 ## prompts.db (rebuilt on every sync)
 
@@ -43,5 +44,6 @@ Queries are sanitized via `_fts_tokenize()` before MATCH: hyphens → spaces (`b
 | `PROMPTVAULT_PROJECTS` | `~/.claude/projects` |
 | `PROMPTVAULT_PASTE_CACHE` | `~/.claude/paste-cache` |
 | `PROMPTVAULT_CODEX_SESSIONS` | `~/.codex/sessions` |
+| `PROMPTVAULT_ANTIGRAVITY` | `~/.gemini/antigravity` + `~/.gemini/antigravity-cli` (`os.pathsep`-separated) |
 
-Tests: an autouse `_isolate_codex` fixture pins `PROMPTVAULT_CODEX_SESSIONS` to a nonexistent path so no test reads the real `~/.codex`.
+Tests: an autouse `_isolate_agent_sources` fixture pins `PROMPTVAULT_CODEX_SESSIONS` and `PROMPTVAULT_ANTIGRAVITY` to nonexistent paths so no test reads the real `~/.codex` or `~/.gemini`.

@@ -12,16 +12,16 @@
 </p>
 
 <p align="center">
-  <b>Your Claude Code & Codex conversations, searchable forever.</b>
+  <b>Your Claude Code, Codex & Antigravity conversations, searchable forever.</b>
 </p>
 
 ---
 
 ## The Problem
 
-Claude Code (`~/.claude/history.jsonl`) and Codex (`~/.codex/sessions/`) store conversations — not searchable, not browsable, not persistent. Both agents compact and delete old sessions without warning.
+Claude Code (`~/.claude/history.jsonl`), Codex (`~/.codex/sessions/`) and Antigravity (`~/.gemini/antigravity*/`) store conversations — not searchable, not browsable, not persistent. The agents compact and delete old sessions without warning.
 
-**pv** turns that history into a **searchable markdown library + SQLite database**. It auto-detects Codex and merges both agents into one vault, tagging each conversation by source (`cc` = Claude Code, `cx` = Codex) with a `ctrl-s` filter to narrow by agent. Browse in Obsidian, search from the terminal with fzf. Zero dependencies. Pure stdlib.
+**pv** turns that history into a **searchable markdown library + SQLite database**. It auto-detects Codex and Antigravity and merges every agent into one vault, tagging each conversation by source (`cc` = Claude Code, `cx` = Codex, `ag` = Antigravity) with a `ctrl-s` filter to narrow by agent. Browse in Obsidian, search from the terminal with fzf. Zero dependencies. Pure stdlib.
 
 <p align="center">
   <img src="docs/images/terminal-demo.svg" alt="pv in action" width="100%"/>
@@ -64,7 +64,7 @@ Optional: install [fzf](https://github.com/junegunn/fzf) for the interactive UI 
   <img src="docs/images/how-it-works.svg" alt="How pv works" width="100%"/>
 </p>
 
-`pv-sync` reads Claude Code's `history.jsonl` and (if `~/.codex/` exists) Codex's rollout sessions, groups prompts by conversation, and generates:
+`pv-sync` reads Claude Code's `history.jsonl`, Codex's rollout sessions (if `~/.codex/` exists) and the prompts you send to Gemini in Antigravity, both the desktop app and the `agy` CLI (if `~/.gemini/antigravity/` or `~/.gemini/antigravity-cli/` exists). It groups prompts by conversation and generates:
 
 1. **Markdown vault** — One `.md` per conversation, `YYYY/MM/` structure, YAML frontmatter (incl. `source`). Drop into Obsidian.
 2. **SQLite database** — FTS5 full-text search with BM25 ranking. Millisecond queries. Each conversation keeps its `source`.
@@ -178,6 +178,7 @@ Open as an Obsidian vault. The Calendar plugin works well for browsing.
 | `PROMPTVAULT_PASTE_CACHE` | `~/.claude/paste-cache` |
 | `PROMPTVAULT_CAPTURE_LOG` | `~/.claude/prompt-library/capture.jsonl` |
 | `PROMPTVAULT_CODEX_SESSIONS` | `~/.codex/sessions` |
+| `PROMPTVAULT_ANTIGRAVITY` | `~/.gemini/antigravity:~/.gemini/antigravity-cli` (`:`-separated roots) |
 
 ---
 

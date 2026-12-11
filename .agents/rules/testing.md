@@ -6,7 +6,7 @@ paths:
 
 # Testing
 
-`python -m pytest tests/ -v` — 369 tests, synthetic data only, never touch real `~/.claude/` or `~/.codex/` (autouse `_isolate_codex` fixture pins `PROMPTVAULT_CODEX_SESSIONS` to a nonexistent path).
+`python -m pytest tests/ -v` — 391 tests, synthetic data only, never touch real `~/.claude/`, `~/.codex/` or `~/.gemini/` (autouse `_isolate_agent_sources` fixture pins `PROMPTVAULT_CODEX_SESSIONS` and `PROMPTVAULT_ANTIGRAVITY` to nonexistent paths).
 
 - `conftest.py`: `tmp_history`, `tmp_output` fixtures (synthetic history.jsonl).
 - `test_e2e.py`: `e2e_env` fixture (11 sessions, full vault+DB, covers all edge cases).

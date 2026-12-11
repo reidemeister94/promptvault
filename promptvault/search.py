@@ -14,6 +14,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 from promptvault import __version__
+from promptvault.sync import antigravity_roots
 
 DEFAULT_DB_PATH = Path.home() / ".claude" / "prompt-library" / "prompts.db"
 DEFAULT_VAULT_DIR = Path.home() / ".claude" / "prompt-library" / "vault"
@@ -38,15 +39,18 @@ RESET = "\033[0m"
 LAVENDER = "\033[38;2;180;190;254m"
 # 24-bit green for bookmarked star (matches fzf marker color)
 GREEN_24 = "\033[38;2;166;227;161m"
-# 24-bit agent-source badges: Mauve = Claude Code, Peach = Codex
+# 24-bit agent-source badges: Mauve = Claude Code, Peach = Codex, Blue = Antigravity
 MAUVE = "\033[38;2;203;166;247m"
 PEACH = "\033[38;2;250;179;135m"
+BLUE = "\033[38;2;137;180;250m"
 
 
 def _source_badge(source: str) -> str:
-    """Compact colored agent badge for result lines (cc = Claude Code, cx = Codex)."""
+    """Compact colored agent badge (cc = Claude Code, cx = Codex, ag = Antigravity)."""
     if source == "codex":
         return f"{PEACH}cx{RESET}"
+    if source == "antigravity":
+        return f"{BLUE}ag{RESET}"
     return f"{MAUVE}cc{RESET}"
 
 
@@ -112,7 +116,7 @@ def _get_tagged_sessions(conn: sqlite3.Connection, tag: str) -> list[str]:
 
 
 def _auto_sync_if_stale(db_path: Path):
-    """Run sync if any source (Claude history or Codex sessions) is newer than the DB."""
+    """Run sync if any source (Claude, Codex or Antigravity history) is newer than the DB."""
     history_path = Path(
         os.environ.get("PROMPTVAULT_HISTORY", str(Path.home() / ".claude" / "history.jsonl"))
     )
@@ -126,6 +130,12 @@ def _auto_sync_if_stale(db_path: Path):
         source_mtime = max(
             source_mtime,
             max((p.stat().st_mtime for p in codex_dir.glob("**/rollout-*.jsonl")), default=0.0),
+        )
+    for root in antigravity_roots():
+        # New steps land in the -wal file first, so it counts as a source change too.
+        source_mtime = max(
+            source_mtime,
+            max((p.stat().st_mtime for p in root.glob("conversations/*.db*")), default=0.0),
         )
     if source_mtime == 0.0:
         return
@@ -267,7 +277,7 @@ def _build_conversation_lines(
     - project: partial match on conversation project path
     - date_range: 'today', 'week', or 'month' preset
     - tag: filter to sessions with this tag (requires db_path for tags.db)
-    - source: exact match on agent source ('claude-code' or 'codex')
+    - source: exact match on agent source ('claude-code', 'codex' or 'antigravity')
     """
     if query:
         # Find conversations that contain matching prompts
@@ -715,16 +725,20 @@ def _build_transform_bindings(pv_bin: str, db_path: Path) -> list[str]:
     )
     bindings.extend(["--bind", f"ctrl-g:transform:{ctrl_g_script}"])
 
-    # ctrl-s: cycle agent source filter (all → Claude Code → Codex → all)
+    # ctrl-s: cycle agent source filter (all → Claude Code → Codex → Antigravity → all)
     reload_all_s = f"{pv_bin} --db {db_path} _fzf-lines {{q}}"
     reload_claude = f"{pv_bin} --db {db_path} _fzf-lines --source claude-code {{q}}"
     reload_codex = f"{pv_bin} --db {db_path} _fzf-lines --source codex {{q}}"
+    reload_ag = f"{pv_bin} --db {db_path} _fzf-lines --source antigravity {{q}}"
     ctrl_s_script = (
         f'p="$FZF_PROMPT"; '
         f'if echo "$p" | grep -q "cc]"; then '
         f'echo "change-prompt(conv [cx]> )+reload({reload_codex} 2>/dev/null || true)'
         f'+change-header(Codex only)"; '
         f'elif echo "$p" | grep -q "cx]"; then '
+        f'echo "change-prompt(conv [ag]> )+reload({reload_ag} 2>/dev/null || true)'
+        f'+change-header(Antigravity only)"; '
+        f'elif echo "$p" | grep -q "ag]"; then '
         f'echo "change-prompt(conv> )+reload({reload_all_s} 2>/dev/null || true)'
         f'+change-header(All sources)"; '
         f"else "
@@ -1368,7 +1382,7 @@ def build_parser() -> argparse.ArgumentParser:
     fzf_p.add_argument(
         "--source",
         default=None,
-        choices=["claude-code", "codex"],
+        choices=["claude-code", "codex", "antigravity"],
         help="Filter by agent source",
     )
     fzf_p.add_argument("query", nargs="?", default=None)

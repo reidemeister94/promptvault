@@ -1,4 +1,4 @@
-"""Sync engine: reads ~/.claude/history.jsonl and generates markdown vault + SQLite DB."""
+"""Sync engine: Claude Code, Codex and Antigravity history -> markdown vault + SQLite DB."""
 
 from __future__ import annotations
 
@@ -10,17 +10,26 @@ import sqlite3
 import sys
 import tempfile
 from collections import defaultdict
+from contextlib import closing
 from datetime import datetime, timezone
 from pathlib import Path
+from urllib.parse import unquote, urlparse
 
 DEFAULT_HISTORY_PATH = Path.home() / ".claude" / "history.jsonl"
 DEFAULT_OUTPUT_DIR = Path.home() / ".claude" / "prompt-library"
 DEFAULT_PROJECTS_DIR = Path.home() / ".claude" / "projects"
 DEFAULT_PASTE_CACHE_DIR = Path.home() / ".claude" / "paste-cache"
 DEFAULT_CODEX_SESSIONS_DIR = Path.home() / ".codex" / "sessions"
+# Antigravity desktop app and its `agy` CLI keep separate roots with the same layout.
+DEFAULT_ANTIGRAVITY_DIRS = (
+    Path.home() / ".gemini" / "antigravity",
+    Path.home() / ".gemini" / "antigravity-cli",
+)
 
 SOURCE_CLAUDE = "claude-code"
 SOURCE_CODEX = "codex"
+SOURCE_ANTIGRAVITY = "antigravity"
+ANTIGRAVITY_USER_STEP = 14
 PASTE_MARKER = re.compile(r"\[Pasted text #(\d+)[^\]]*\]")
 
 SLASH_COMMANDS = frozenset(
@@ -244,6 +253,149 @@ def parse_codex_sessions(sessions_dir: Path) -> dict[str, list[dict]]:
         sessions[session_id].extend(entries)
 
     return {sid: _sort_and_dedup(ents) for sid, ents in sessions.items()}
+
+
+def antigravity_roots() -> list[Path]:
+    """Antigravity roots from PROMPTVAULT_ANTIGRAVITY (os.pathsep-separated) or the defaults."""
+    raw = os.environ.get("PROMPTVAULT_ANTIGRAVITY")
+    if raw is None:
+        return list(DEFAULT_ANTIGRAVITY_DIRS)
+    # Absolute, because SQLite opens each database through a file: URI.
+    return [Path(p).absolute() for p in raw.split(os.pathsep) if p]
+
+
+def _pb_varint(buf: bytes, i: int) -> tuple[int, int]:
+    value = shift = 0
+    while True:
+        byte = buf[i]
+        i += 1
+        value |= (byte & 0x7F) << shift
+        shift += 7
+        if not byte & 0x80:
+            return value, i
+
+
+def _pb_fields(buf: bytes) -> dict[int, list[int | bytes]]:
+    """Decode one level of a protobuf message into field number -> values."""
+    fields: dict[int, list[int | bytes]] = defaultdict(list)
+    i = 0
+    while i < len(buf):
+        key, i = _pb_varint(buf, i)
+        wire = key & 7
+        if wire == 0:
+            value, i = _pb_varint(buf, i)
+        elif wire in (1, 2, 5):
+            if wire == 2:
+                size, i = _pb_varint(buf, i)
+            else:
+                size = 8 if wire == 1 else 4
+            value, i = buf[i : i + size], i + size
+            if i > len(buf):
+                raise ValueError("truncated protobuf field")
+        else:
+            raise ValueError(f"unsupported protobuf wire type {wire}")
+        fields[key >> 3].append(value)
+    return fields
+
+
+def _pb_get(buf: bytes, *path: int):
+    """Follow nested field numbers (first value at each level); None if any is absent."""
+    value: int | bytes = buf
+    for num in path:
+        values = _pb_fields(value).get(num) if isinstance(value, bytes) else None
+        if not values:
+            return None
+        value = values[0]
+    return value
+
+
+def _antigravity_item_text(item: bytes) -> str:
+    text = _pb_get(item, 1)
+    if text is not None:
+        return text.decode()
+    skill = _pb_get(item, 2, 27, 1, 1)  # a /skill mention; other mention kinds carry no text
+    return f"/{skill.decode()}" if skill else ""
+
+
+def _antigravity_prompt(payload: bytes) -> tuple[str, int]:
+    """Return (prompt text, epoch ms) of a user-input step.
+
+    Field numbers are reverse-engineered: 19.2 holds the full text in current builds; older
+    steps only have the 19.3 parts (text or /skill mention). 5.1 is a protobuf Timestamp.
+    """
+    text = _pb_get(payload, 19, 2)
+    if text is not None:
+        prompt = text.decode()
+    else:
+        parts = _pb_fields(_pb_get(payload, 19) or b"").get(3, [])
+        prompt = "".join(_antigravity_item_text(part) for part in parts)
+    seconds = _pb_get(payload, 5, 1, 1) or 0
+    nanos = _pb_get(payload, 5, 1, 2) or 0
+    return prompt.strip(), seconds * 1000 + nanos // 1_000_000
+
+
+def load_antigravity_summaries(root: Path) -> dict[str, tuple[str, str]]:
+    """Conversation id -> (first workspace path, title), from conversation_summaries.db.
+
+    The desktop app titles its conversations; the CLI leaves the title empty.
+    """
+    path = root / "conversation_summaries.db"
+    if not path.exists():
+        return {}
+    summaries = {}
+    try:
+        with closing(sqlite3.connect(f"{path.as_uri()}?mode=ro", uri=True)) as conn:
+            rows = conn.execute(
+                "SELECT conversation_id, workspace_uris, title FROM conversation_summaries"
+            ).fetchall()
+        for conv_id, workspaces, title in rows:
+            uris = json.loads(workspaces or "[]")
+            project = unquote(urlparse(uris[0]).path) if uris else ""
+            summaries[conv_id] = (project, title or "")
+    except (sqlite3.Error, json.JSONDecodeError) as exc:
+        print(f"Warning: Antigravity summaries unavailable ({path}): {exc}", file=sys.stderr)
+    return summaries
+
+
+def parse_antigravity_sessions(root: Path) -> dict[str, list[dict]]:
+    """Parse Antigravity conversations under ``root`` into the same session map as parse_history.
+
+    Each ``root/conversations/<id>.db`` is a SQLite file whose ``steps`` table holds protobuf
+    payloads; user prompts are the steps with ``step_type`` 14. Databases are opened with
+    ``mode=ro`` (never ``immutable``) so the WAL's recent steps stay visible; SQLite may still
+    create the ``-wal``/``-shm`` side files. A database that cannot be read or decoded is
+    skipped with a warning so one bad file never stops a sync.
+    """
+    conv_dir = root / "conversations"
+    if not conv_dir.is_dir():
+        return {}
+    projects = {cid: project for cid, (project, _title) in load_antigravity_summaries(root).items()}
+    sessions: dict[str, list[dict]] = {}
+    for path in sorted(conv_dir.glob("*.db")):
+        try:
+            with closing(sqlite3.connect(f"{path.as_uri()}?mode=ro", uri=True)) as conn:
+                payloads = conn.execute(
+                    "SELECT step_payload FROM steps WHERE step_type = ? ORDER BY idx",
+                    (ANTIGRAVITY_USER_STEP,),
+                ).fetchall()
+            prompts = [_antigravity_prompt(payload) for (payload,) in payloads]
+        except (sqlite3.Error, ValueError, IndexError) as exc:
+            print(f"Warning: skipped Antigravity conversation {path}: {exc}", file=sys.stderr)
+            continue
+        entries = [
+            {
+                "sessionId": path.stem,
+                "display": text,
+                "timestamp": ts,
+                "project": projects.get(path.stem, ""),
+                "source": SOURCE_ANTIGRAVITY,
+            }
+            for text, ts in prompts
+            if text
+        ]
+        if entries:
+            sessions[path.stem] = _sort_and_dedup(entries)
+    return sessions
 
 
 def is_slash_command(prompt: str) -> bool:
@@ -538,12 +690,15 @@ def main(quiet: bool = False):
     output_dir = Path(os.environ.get("PROMPTVAULT_OUTPUT", str(DEFAULT_OUTPUT_DIR)))
     codex_dir = Path(os.environ.get("PROMPTVAULT_CODEX_SESSIONS", str(DEFAULT_CODEX_SESSIONS_DIR)))
 
+    ag_roots = [root for root in antigravity_roots() if (root / "conversations").is_dir()]
+
     has_claude = history_path.exists()
     has_codex = codex_dir.exists()
-    if not has_claude and not has_codex:
+    if not has_claude and not has_codex and not ag_roots:
         if not quiet:
             print(
-                f"Error: no history found (Claude: {history_path}, Codex: {codex_dir})",
+                f"Error: no history found (Claude: {history_path}, Codex: {codex_dir}, "
+                f"Antigravity: {os.pathsep.join(map(str, antigravity_roots()))})",
                 file=sys.stderr,
             )
             sys.exit(1)
@@ -552,7 +707,7 @@ def main(quiet: bool = False):
     vault_dir = output_dir / "vault"
     db_path = output_dir / "prompts.db"
 
-    # Session IDs are disjoint UUIDs across tools, so a plain merge is collision-safe.
+    # Session IDs are disjoint UUIDs across tools and roots, so a plain merge is collision-safe.
     sessions: dict[str, list[dict]] = {}
     if has_claude:
         log(f"Reading Claude history from {history_path}...")
@@ -571,12 +726,23 @@ def main(quiet: bool = False):
         codex_sessions = parse_codex_sessions(codex_dir)
         sessions.update(codex_sessions)
         log(f"Found {len(codex_sessions)} Codex conversations")
+    for root in ag_roots:
+        log(f"Reading Antigravity conversations from {root}...")
+        ag_sessions = parse_antigravity_sessions(root)
+        sessions.update(ag_sessions)
+        log(f"Found {len(ag_sessions)} Antigravity conversations")
 
     log(f"Found {len(sessions)} conversations, {sum(len(p) for p in sessions.values())} prompts")
 
     projects_dir = Path(os.environ.get("PROMPTVAULT_PROJECTS", str(DEFAULT_PROJECTS_DIR)))
     summaries = load_session_summaries(projects_dir)
     log(f"Loaded {len(summaries)} session titles from Claude Code")
+    for root in ag_roots:
+        summaries.update(
+            (cid, title)
+            for cid, (_project, title) in load_antigravity_summaries(root).items()
+            if title
+        )
 
     # Keep existing outputs until input parsing and paste archival have succeeded.
     if vault_dir.exists():
