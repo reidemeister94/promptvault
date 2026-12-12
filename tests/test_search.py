@@ -282,6 +282,29 @@ class TestBuildPromptLines:
             visible = line.split("\t")[1]
             assert not visible.strip().endswith("/help")
 
+    def test_keeps_skill_invocations_with_arguments(self, tmp_path: Path):
+        """Prompts starting with /skill <args> must remain visible in prompt lines."""
+        from promptvault.sync import build_database
+
+        sessions = {
+            "skill-sess": [
+                {
+                    "sessionId": "skill-sess",
+                    "display": "/bro explain this branch in simple terms",
+                    "timestamp": 1700000000000,
+                    "project": "/Users/test/proj",
+                    "source": "claude-code",
+                }
+            ]
+        }
+        db = tmp_path / "skill.db"
+        build_database(sessions, {"skill-sess": "2023/11/skill.md"}, db)
+        conn = sqlite3.connect(str(db))
+        lines = _build_prompt_lines(conn)
+        conn.close()
+        assert len(lines) == 1
+        assert "/bro explain this branch" in lines[0]
+
     def test_no_results_for_nonsense(self, db_path: Path):
         """Nonsense query → empty list."""
         conn = sqlite3.connect(str(db_path))

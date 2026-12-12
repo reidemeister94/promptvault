@@ -113,6 +113,222 @@ class TestParseCodexSessions:
         # falls back to the session_meta timestamp
         assert sessions["codex-badts"][0]["timestamp"] == 1783590796000
 
+    def test_parses_item_completed_user_message_and_skips_subagents(self, tmp_path: Path):
+        """Current Codex rollouts emit item_completed/UserMessage; subagent rollouts are skipped."""
+        day = tmp_path / "sessions" / "2026" / "12" / "12"
+        day.mkdir(parents=True)
+        main_lines = [
+            {
+                "timestamp": "2026-12-12T08:24:20.349Z",
+                "type": "session_meta",
+                "payload": {
+                    "id": "codex-new-1111",
+                    "session_id": "codex-new-1111",
+                    "cwd": "/Users/test/mac-cleanup",
+                    "source": "vscode",
+                },
+            },
+            {
+                "timestamp": "2026-12-12T08:24:56.298Z",
+                "type": "event_msg",
+                "payload": {
+                    "type": "item_completed",
+                    "item": {
+                        "type": "UserMessage",
+                        "content": [
+                            {"type": "text", "text": "il disco del mac è pieno"},
+                            {"type": "localImage", "path": "/tmp/img.png"},
+                        ],
+                    },
+                },
+            },
+            {
+                "timestamp": "2026-12-12T08:25:10.000Z",
+                "type": "event_msg",
+                "payload": {
+                    "type": "item_completed",
+                    "item": {
+                        "type": "AgentMessage",
+                        "content": [{"type": "text", "text": "not a user prompt"}],
+                    },
+                },
+            },
+        ]
+        subagent_lines = [
+            {
+                "timestamp": "2026-12-12T08:31:57.245Z",
+                "type": "session_meta",
+                "payload": {
+                    "id": "codex-sub-9999",
+                    "session_id": "codex-new-1111",
+                    "parent_thread_id": "codex-new-1111",
+                    "cwd": "/Users/test/mac-cleanup",
+                    "source": {
+                        "subagent": {"thread_spawn": {"parent_thread_id": "codex-new-1111"}}
+                    },
+                },
+            },
+            {
+                "timestamp": "2026-12-12T08:31:58.000Z",
+                "type": "event_msg",
+                "payload": {
+                    "type": "item_completed",
+                    "item": {
+                        "type": "UserMessage",
+                        "content": [{"type": "text", "text": "internal subagent prompt"}],
+                    },
+                },
+            },
+        ]
+        (day / "rollout-2026-12-12T09-24-20-codex-new-1111.jsonl").write_text(
+            "\n".join(json.dumps(x) for x in main_lines) + "\n"
+        )
+        (day / "rollout-2026-12-12T09-31-57-codex-sub-9999.jsonl").write_text(
+            "\n".join(json.dumps(x) for x in subagent_lines) + "\n"
+        )
+
+        sessions = parse_codex_sessions(tmp_path / "sessions")
+        assert list(sessions.keys()) == ["codex-new-1111"]
+        assert [p["display"] for p in sessions["codex-new-1111"]] == ["il disco del mac è pieno"]
+        assert sessions["codex-new-1111"][0]["project"] == "/Users/test/mac-cleanup"
+
+
+class TestCodexSqliteAndHistory:
+    def _build_codex_home(self, codex_home: Path) -> None:
+        codex_home.mkdir(parents=True, exist_ok=True)
+        # state_5.sqlite: metadata (cwd, title/name, source) for main + subagent + history-only
+        st = sqlite3.connect(codex_home / "state_5.sqlite")
+        st.execute("CREATE TABLE threads (id TEXT PRIMARY KEY, cwd TEXT, name TEXT, source TEXT)")
+        st.executemany(
+            "INSERT INTO threads VALUES (?, ?, ?, ?)",
+            [
+                ("codex-db-1", "/Users/test/proj-db", "Analizza spazio sul Mac", "vscode"),
+                ("codex-sub-1", "/Users/test/proj-db", "", '{"subagent":{"thread_spawn":{}}}'),
+                ("codex-hist-1", "/Users/test/proj-hist", "", "cli"),
+            ],
+        )
+        st.commit()
+        st.close()
+
+        # thread_history_1.sqlite: pruned rollout whose history survives in SQLite
+        th = sqlite3.connect(codex_home / "thread_history_1.sqlite")
+        th.execute(
+            "CREATE TABLE thread_items ("
+            "thread_id TEXT, rollout_ordinal INTEGER, created_at_ms INTEGER, "
+            "item_type TEXT, item_json TEXT)"
+        )
+        th.executemany(
+            "INSERT INTO thread_items VALUES (?, ?, ?, ?, ?)",
+            [
+                (
+                    "codex-db-1",
+                    10,
+                    1797063896298,
+                    "userMessage",
+                    json.dumps(
+                        {
+                            "type": "userMessage",
+                            "content": [{"type": "text", "text": "pulisci il disco"}],
+                        }
+                    ),
+                ),
+                (
+                    "codex-db-1",
+                    20,
+                    1797063897000,
+                    "agentMessage",
+                    json.dumps({"type": "agentMessage", "content": []}),
+                ),
+                (
+                    "codex-sub-1",
+                    10,
+                    1797063898000,
+                    "userMessage",
+                    json.dumps(
+                        {
+                            "type": "userMessage",
+                            "content": [{"type": "text", "text": "subagent internal task"}],
+                        }
+                    ),
+                ),
+            ],
+        )
+        th.commit()
+        th.close()
+
+        # history.jsonl: contains one session already in SQLite + one older session only in history
+        (codex_home / "history.jsonl").write_text(
+            "\n".join(
+                [
+                    json.dumps(
+                        {
+                            "session_id": "codex-db-1",
+                            "ts": 1797063896,
+                            "text": "pulisci il disco",
+                        }
+                    ),
+                    json.dumps(
+                        {
+                            "session_id": "codex-hist-1",
+                            "ts": 1780000000,
+                            "text": "vecchia conversazione solo in history",
+                        }
+                    ),
+                ]
+            )
+            + "\n"
+        )
+
+    def test_sync_main_loads_pruned_sqlite_and_history_codex_sessions(
+        self, tmp_path: Path, monkeypatch
+    ):
+        codex_home = tmp_path / "codex"
+        self._build_codex_home(codex_home)
+        monkeypatch.setenv("PROMPTVAULT_HISTORY", str(tmp_path / "no-claude.jsonl"))
+        monkeypatch.setenv("PROMPTVAULT_OUTPUT", str(tmp_path / "output"))
+        monkeypatch.setenv("PROMPTVAULT_PROJECTS", str(tmp_path / "projects"))
+        monkeypatch.setenv("PROMPTVAULT_CODEX_HOME", str(codex_home))
+        monkeypatch.setenv("PROMPTVAULT_CODEX_SESSIONS", str(codex_home / "sessions"))
+
+        main(quiet=True)
+
+        conn = sqlite3.connect(str(tmp_path / "output" / "prompts.db"))
+        rows = {
+            r[0]: (r[1], r[2], r[3], r[4])
+            for r in conn.execute(
+                "SELECT session_id, display_name, project, source, start_ts FROM conversations"
+            ).fetchall()
+        }
+        conn.close()
+        assert "codex-db-1" in rows
+        assert rows["codex-db-1"][0] == "Analizza spazio sul Mac"
+        assert rows["codex-db-1"][1] == "/Users/test/proj-db"
+        assert rows["codex-db-1"][2] == "codex"
+        assert "codex-sub-1" not in rows
+        assert "codex-hist-1" in rows
+        assert rows["codex-hist-1"][1] == "/Users/test/proj-hist"
+        assert rows["codex-hist-1"][3] == 1780000000000
+
+    def test_newer_codex_sqlite_triggers_auto_sync(self, tmp_path: Path, monkeypatch):
+        from promptvault.search import _auto_sync_if_stale
+
+        codex_home = tmp_path / "codex"
+        self._build_codex_home(codex_home)
+        output_dir = tmp_path / "output"
+        monkeypatch.setenv("PROMPTVAULT_HISTORY", str(tmp_path / "no-claude.jsonl"))
+        monkeypatch.setenv("PROMPTVAULT_OUTPUT", str(output_dir))
+        monkeypatch.setenv("PROMPTVAULT_PROJECTS", str(tmp_path / "projects"))
+        monkeypatch.setenv("PROMPTVAULT_CODEX_HOME", str(codex_home))
+        monkeypatch.setenv("PROMPTVAULT_CODEX_SESSIONS", str(codex_home / "sessions"))
+
+        db_path = output_dir / "prompts.db"
+        _auto_sync_if_stale(db_path)
+        assert db_path.exists()
+        conn = sqlite3.connect(str(db_path))
+        ids = {r[0] for r in conn.execute("SELECT session_id FROM conversations")}
+        conn.close()
+        assert "codex-db-1" in ids
+
 
 class TestCodexDatabase:
     def test_source_column_is_codex(self, tmp_codex_sessions: Path, tmp_path: Path):

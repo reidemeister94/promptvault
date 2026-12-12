@@ -19,7 +19,8 @@ DEFAULT_HISTORY_PATH = Path.home() / ".claude" / "history.jsonl"
 DEFAULT_OUTPUT_DIR = Path.home() / ".claude" / "prompt-library"
 DEFAULT_PROJECTS_DIR = Path.home() / ".claude" / "projects"
 DEFAULT_PASTE_CACHE_DIR = Path.home() / ".claude" / "paste-cache"
-DEFAULT_CODEX_SESSIONS_DIR = Path.home() / ".codex" / "sessions"
+DEFAULT_CODEX_HOME = Path.home() / ".codex"
+DEFAULT_CODEX_SESSIONS_DIR = DEFAULT_CODEX_HOME / "sessions"
 # Antigravity desktop app and its `agy` CLI keep separate roots with the same layout.
 DEFAULT_ANTIGRAVITY_DIRS = (
     Path.home() / ".gemini" / "antigravity",
@@ -198,13 +199,60 @@ def _iso_to_ms(iso: str) -> int | None:
     return int(dt.timestamp() * 1000)
 
 
+def codex_paths() -> tuple[Path, Path | None]:
+    """Return (sessions_dir, codex_home) from env vars or ~/.codex defaults.
+
+    When PROMPTVAULT_CODEX_SESSIONS points to a custom directory not named ``sessions``
+    and PROMPTVAULT_CODEX_HOME is unset, codex_home is None so sibling files in the
+    parent directory (e.g. a test's Claude history.jsonl) are never misread as Codex data.
+    """
+    sessions_env = os.environ.get("PROMPTVAULT_CODEX_SESSIONS")
+    sessions_dir = Path(sessions_env) if sessions_env else DEFAULT_CODEX_SESSIONS_DIR
+    home_env = os.environ.get("PROMPTVAULT_CODEX_HOME")
+    if home_env:
+        codex_home: Path | None = Path(home_env)
+    elif sessions_env is None:
+        codex_home = DEFAULT_CODEX_HOME
+    elif sessions_dir.name == "sessions":
+        codex_home = sessions_dir.parent
+    else:
+        codex_home = None
+    return sessions_dir, codex_home
+
+
+def _codex_content_text(content: list) -> str:
+    """Join user text parts from a Codex UserMessage content array."""
+    parts = [
+        part["text"]
+        for part in content
+        if isinstance(part, dict)
+        and part.get("type") == "text"
+        and isinstance(part.get("text"), str)
+    ]
+    return "".join(parts).strip()
+
+
+def _extract_codex_rollout_prompt(payload: dict) -> str:
+    """Extract user prompt text from legacy or current Codex event_msg records."""
+    ptype = payload.get("type")
+    if ptype == "user_message":
+        text = payload.get("message", "")
+        return text if isinstance(text, str) else ""
+    if ptype == "item_completed":
+        item = payload.get("item")
+        if isinstance(item, dict) and item.get("type") == "UserMessage":
+            content = item.get("content")
+            return _codex_content_text(content) if isinstance(content, list) else ""
+    return ""
+
+
 def parse_codex_sessions(sessions_dir: Path) -> dict[str, list[dict]]:
     """Parse Codex rollout session files into the same session map as parse_history.
 
-    Reads ``sessions_dir/**/rollout-*.jsonl``. User prompts are ``event_msg`` records
-    whose ``payload.type == 'user_message'``; the project is ``session_meta.payload.cwd``.
-    Files lacking a ``session_meta`` line, and sessions with no user prompt, are skipped;
-    malformed lines are ignored so a corrupt tail never loses a whole file.
+    Reads ``sessions_dir/**/rollout-*.jsonl``. Supports both legacy ``event_msg``/``user_message``
+    and current ``event_msg``/``item_completed`` (``UserMessage``) records. Subagent rollouts
+    (dict ``source`` or ``parent_thread_id`` in ``session_meta``) and files lacking
+    ``session_meta`` or user prompts are skipped; malformed lines are ignored.
     """
     sessions: dict[str, list[dict]] = defaultdict(list)
     if not sessions_dir.exists():
@@ -214,6 +262,7 @@ def parse_codex_sessions(sessions_dir: Path) -> dict[str, list[dict]]:
         session_id = ""
         project = ""
         meta_ts_ms = 0
+        is_subagent = False
         entries: list[dict] = []
         with open(path) as f:
             for line in f:
@@ -226,16 +275,22 @@ def parse_codex_sessions(sessions_dir: Path) -> dict[str, list[dict]]:
                     continue
                 payload = record.get("payload") or {}
                 if record.get("type") == "session_meta":
-                    session_id = payload.get("session_id", "")
+                    if isinstance(payload.get("source"), dict) or payload.get("parent_thread_id"):
+                        is_subagent = True
+                        break
+                    session_id = payload.get("id") or payload.get("session_id") or ""
                     project = payload.get("cwd", "")
                     ts = record.get("timestamp")
                     meta_ts_ms = (_iso_to_ms(ts) or 0) if ts else 0
-                elif record.get("type") == "event_msg" and payload.get("type") == "user_message":
-                    text = payload.get("message", "")
+                elif record.get("type") == "event_msg":
+                    text = _extract_codex_rollout_prompt(payload)
                     if not text:
                         continue
                     ts = record.get("timestamp")
                     ts_ms = _iso_to_ms(ts) if ts else None
+                    if ts_ms is None:
+                        fallback_ms = payload.get("completed_at_ms") or payload.get("started_at_ms")
+                        ts_ms = int(fallback_ms) if isinstance(fallback_ms, (int, float)) else None
                     entries.append(
                         {
                             "display": text,
@@ -243,7 +298,7 @@ def parse_codex_sessions(sessions_dir: Path) -> dict[str, list[dict]]:
                             "source": SOURCE_CODEX,
                         }
                     )
-        if not session_id or not entries:
+        if is_subagent or not session_id or not entries:
             continue
         for entry in entries:
             entry["sessionId"] = session_id
@@ -253,6 +308,173 @@ def parse_codex_sessions(sessions_dir: Path) -> dict[str, list[dict]]:
         sessions[session_id].extend(entries)
 
     return {sid: _sort_and_dedup(ents) for sid, ents in sessions.items()}
+
+
+def _latest_versioned_sqlite(directory: Path, prefix: str) -> Path | None:
+    """Return the highest-numbered ``<prefix>_<N>.sqlite`` file in ``directory``, or None."""
+    if not directory.is_dir():
+        return None
+    best: tuple[int, Path] | None = None
+    pat = re.compile(rf"^{re.escape(prefix)}_(\d+)\.sqlite$")
+    for path in directory.iterdir():
+        m = pat.match(path.name)
+        if m and path.is_file():
+            ver = int(m.group(1))
+            if best is None or ver > best[0]:
+                best = (ver, path)
+    return best[1] if best is not None else None
+
+
+def _load_codex_thread_meta(codex_home: Path) -> dict[str, tuple[str, str, bool]]:
+    """Load thread_id -> (cwd, title_name, is_subagent) from Codex's state_*.sqlite."""
+    state_db = _latest_versioned_sqlite(codex_home, "state")
+    if state_db is None:
+        return {}
+    meta: dict[str, tuple[str, str, bool]] = {}
+    try:
+        with closing(sqlite3.connect(f"{state_db.absolute().as_uri()}?mode=ro", uri=True)) as conn:
+            cols = {r[1] for r in conn.execute("PRAGMA table_info(threads)").fetchall()}
+            name_expr = "name" if "name" in cols else "''"
+            rows = conn.execute(f"SELECT id, cwd, {name_expr}, source FROM threads").fetchall()
+        for tid, cwd, name, source in rows:
+            is_subagent = isinstance(source, str) and source.startswith("{")
+            meta[tid] = (cwd or "", name or "", is_subagent)
+    except sqlite3.Error as exc:
+        print(f"Warning: Codex state unavailable ({state_db}): {exc}", file=sys.stderr)
+    return meta
+
+
+def load_codex_summaries(codex_home: Path | None) -> dict[str, str]:
+    """Load human-readable Codex thread titles from state_*.sqlite and session_index.jsonl."""
+    if codex_home is None or not codex_home.is_dir():
+        return {}
+    summaries = {
+        tid: name for tid, (_cwd, name, _sub) in _load_codex_thread_meta(codex_home).items() if name
+    }
+    index_path = codex_home / "session_index.jsonl"
+    if index_path.is_file():
+        try:
+            with open(index_path, encoding="utf-8") as f:
+                for line in f:
+                    line = line.strip()
+                    if not line:
+                        continue
+                    try:
+                        rec = json.loads(line)
+                    except json.JSONDecodeError:
+                        continue
+                    tid = rec.get("id")
+                    title = rec.get("thread_name")
+                    if tid and title and tid not in summaries:
+                        summaries[tid] = title
+        except OSError:
+            pass
+    return summaries
+
+
+def _parse_codex_thread_history(
+    codex_home: Path,
+    meta: dict[str, tuple[str, str, bool]],
+    existing_ids: set[str],
+) -> dict[str, list[dict]]:
+    """Read historical Codex user prompts from thread_history_*.sqlite (survives rollout pruning)."""
+    history_db = _latest_versioned_sqlite(codex_home, "thread_history")
+    if history_db is None:
+        return {}
+    grouped: dict[str, list[dict]] = defaultdict(list)
+    try:
+        with closing(
+            sqlite3.connect(f"{history_db.absolute().as_uri()}?mode=ro", uri=True)
+        ) as conn:
+            rows = conn.execute(
+                "SELECT thread_id, created_at_ms, item_json FROM thread_items "
+                "WHERE item_type = 'userMessage' ORDER BY thread_id, rollout_ordinal"
+            ).fetchall()
+    except sqlite3.Error as exc:
+        print(f"Warning: Codex thread history unavailable ({history_db}): {exc}", file=sys.stderr)
+        return {}
+
+    for tid, created_at_ms, item_json in rows:
+        if tid in existing_ids:
+            continue
+        cwd, _name, is_subagent = meta.get(tid, ("", "", False))
+        if is_subagent:
+            continue
+        try:
+            obj = json.loads(item_json)
+        except (json.JSONDecodeError, TypeError):
+            continue
+        content = obj.get("content")
+        text = _codex_content_text(content) if isinstance(content, list) else ""
+        if not text:
+            continue
+        grouped[tid].append(
+            {
+                "sessionId": tid,
+                "display": text,
+                "timestamp": int(created_at_ms or 0),
+                "project": cwd,
+                "source": SOURCE_CODEX,
+            }
+        )
+    return {tid: _sort_and_dedup(ents) for tid, ents in grouped.items()}
+
+
+def _parse_codex_history_jsonl(
+    codex_home: Path,
+    meta: dict[str, tuple[str, str, bool]],
+    existing_ids: set[str],
+) -> dict[str, list[dict]]:
+    """Fallback reader for older Codex sessions present only in ~/.codex/history.jsonl."""
+    hist_path = codex_home / "history.jsonl"
+    if not hist_path.is_file():
+        return {}
+    grouped: dict[str, list[dict]] = defaultdict(list)
+    try:
+        with open(hist_path, encoding="utf-8") as f:
+            for line in f:
+                line = line.strip()
+                if not line:
+                    continue
+                try:
+                    rec = json.loads(line)
+                except json.JSONDecodeError:
+                    continue
+                sid = rec.get("session_id")
+                text = rec.get("text")
+                ts_sec = rec.get("ts")
+                if not isinstance(sid, str) or not isinstance(text, str) or not text.strip():
+                    continue
+                if sid in existing_ids:
+                    continue
+                cwd, _name, is_subagent = meta.get(sid, ("", "", False))
+                if is_subagent:
+                    continue
+                ts_ms = int(ts_sec * 1000) if isinstance(ts_sec, (int, float)) else 0
+                grouped[sid].append(
+                    {
+                        "sessionId": sid,
+                        "display": text.strip(),
+                        "timestamp": ts_ms,
+                        "project": cwd,
+                        "source": SOURCE_CODEX,
+                    }
+                )
+    except OSError as exc:
+        print(f"Warning: Codex history unavailable ({hist_path}): {exc}", file=sys.stderr)
+        return {}
+    return {sid: _sort_and_dedup(ents) for sid, ents in grouped.items()}
+
+
+def parse_codex_home(codex_home: Path | None, sessions_dir: Path) -> dict[str, list[dict]]:
+    """Load Codex conversations from rollouts, SQLite thread history, and history.jsonl fallback."""
+    sessions = parse_codex_sessions(sessions_dir)
+    if codex_home is None or not codex_home.is_dir():
+        return sessions
+    meta = _load_codex_thread_meta(codex_home)
+    sessions.update(_parse_codex_thread_history(codex_home, meta, set(sessions)))
+    sessions.update(_parse_codex_history_jsonl(codex_home, meta, set(sessions)))
+    return sessions
 
 
 def antigravity_roots() -> list[Path]:
@@ -403,9 +625,13 @@ def is_slash_command(prompt: str) -> bool:
     stripped = prompt.strip()
     if not stripped.startswith("/"):
         return False
-    # Match known commands or any /word pattern (covers custom commands like /plugin)
-    cmd = stripped.split()[0].rstrip()
-    return cmd in SLASH_COMMANDS or re.match(r"^/[a-z][\w-]*$", cmd) is not None
+    parts = stripped.split(None, 1)
+    cmd = parts[0]
+    if cmd in SLASH_COMMANDS:
+        return True
+    # Custom /skill with arguments (e.g. "/bro explain this branch") is a real prompt;
+    # only bare custom commands (e.g. "/plugins", "/reload-plugins") are CLI noise.
+    return len(parts) == 1 and re.match(r"^/[a-z][\w-]*$", cmd) is not None
 
 
 def slugify(text: str, max_length: int = 60) -> str:
@@ -688,12 +914,18 @@ def main(quiet: bool = False):
 
     history_path = Path(os.environ.get("PROMPTVAULT_HISTORY", str(DEFAULT_HISTORY_PATH)))
     output_dir = Path(os.environ.get("PROMPTVAULT_OUTPUT", str(DEFAULT_OUTPUT_DIR)))
-    codex_dir = Path(os.environ.get("PROMPTVAULT_CODEX_SESSIONS", str(DEFAULT_CODEX_SESSIONS_DIR)))
+    codex_dir, codex_home = codex_paths()
 
     ag_roots = [root for root in antigravity_roots() if (root / "conversations").is_dir()]
 
     has_claude = history_path.exists()
-    has_codex = codex_dir.exists()
+    has_codex = codex_dir.exists() or (
+        codex_home is not None
+        and (
+            _latest_versioned_sqlite(codex_home, "thread_history") is not None
+            or (codex_home / "history.jsonl").is_file()
+        )
+    )
     if not has_claude and not has_codex and not ag_roots:
         if not quiet:
             print(
@@ -722,8 +954,8 @@ def main(quiet: bool = False):
             )
         )
     if has_codex:
-        log(f"Reading Codex sessions from {codex_dir}...")
-        codex_sessions = parse_codex_sessions(codex_dir)
+        log(f"Reading Codex sessions from {codex_home or codex_dir}...")
+        codex_sessions = parse_codex_home(codex_home, codex_dir)
         sessions.update(codex_sessions)
         log(f"Found {len(codex_sessions)} Codex conversations")
     for root in ag_roots:
@@ -737,6 +969,8 @@ def main(quiet: bool = False):
     projects_dir = Path(os.environ.get("PROMPTVAULT_PROJECTS", str(DEFAULT_PROJECTS_DIR)))
     summaries = load_session_summaries(projects_dir)
     log(f"Loaded {len(summaries)} session titles from Claude Code")
+    if has_codex:
+        summaries.update(load_codex_summaries(codex_home))
     for root in ag_roots:
         summaries.update(
             (cid, title)

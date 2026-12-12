@@ -66,6 +66,16 @@ class TestSlashCommand:
     def test_slash_in_text_not_command(self):
         assert is_slash_command("use http://example.com") is False
 
+    def test_bare_custom_command_is_filtered(self):
+        assert is_slash_command("/plugins") is True
+
+    def test_builtin_command_with_args_is_filtered(self):
+        assert is_slash_command("/model sonnet") is True
+
+    def test_custom_skill_with_prompt_text_is_kept(self):
+        assert is_slash_command("/bro explain what this branch does") is False
+        assert is_slash_command("/rethink\ncheck the architecture") is False
+
 
 class TestResolvePastedContent:
     def test_replaces_placeholder_with_content(self):

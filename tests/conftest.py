@@ -19,6 +19,7 @@ def _isolate_agent_sources(monkeypatch, tmp_path):
     Tests that exercise Codex or Antigravity ingestion override this with their own path.
     """
     monkeypatch.setenv("PROMPTVAULT_CODEX_SESSIONS", str(tmp_path / "no-codex"))
+    monkeypatch.setenv("PROMPTVAULT_CODEX_HOME", str(tmp_path / "no-codex-home"))
     monkeypatch.setenv("PROMPTVAULT_ANTIGRAVITY", str(tmp_path / "no-antigravity"))
 
 

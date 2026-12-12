@@ -14,10 +14,17 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 from promptvault import __version__
-from promptvault.sync import antigravity_roots
+from promptvault.sync import antigravity_roots, codex_paths
 
 DEFAULT_DB_PATH = Path.home() / ".claude" / "prompt-library" / "prompts.db"
 DEFAULT_VAULT_DIR = Path.home() / ".claude" / "prompt-library" / "vault"
+
+# Exclude bare slash commands ("/help", "/plugins") while keeping "/skill <args>" prompts.
+_SQL_NOT_BARE_SLASH = (
+    "NOT (TRIM(p.prompt_text) GLOB '/[a-z]*' "
+    "AND TRIM(p.prompt_text) NOT LIKE '% %' "
+    "AND TRIM(p.prompt_text) NOT LIKE '%' || char(10) || '%')"
+)
 
 # Synonym map for FTS query expansion — broadens recall for common intent words
 SYNONYMS: dict[str, list[str]] = {
@@ -120,9 +127,7 @@ def _auto_sync_if_stale(db_path: Path):
     history_path = Path(
         os.environ.get("PROMPTVAULT_HISTORY", str(Path.home() / ".claude" / "history.jsonl"))
     )
-    codex_dir = Path(
-        os.environ.get("PROMPTVAULT_CODEX_SESSIONS", str(Path.home() / ".codex" / "sessions"))
-    )
+    codex_dir, codex_home = codex_paths()
     source_mtime = 0.0
     if history_path.exists():
         source_mtime = max(source_mtime, history_path.stat().st_mtime)
@@ -130,6 +135,16 @@ def _auto_sync_if_stale(db_path: Path):
         source_mtime = max(
             source_mtime,
             max((p.stat().st_mtime for p in codex_dir.glob("**/rollout-*.jsonl")), default=0.0),
+        )
+    if codex_home is not None and codex_home.is_dir():
+        codex_files = (
+            list(codex_home.glob("thread_history_*.sqlite*"))
+            + list(codex_home.glob("state_*.sqlite*"))
+            + ([codex_home / "history.jsonl"] if (codex_home / "history.jsonl").is_file() else [])
+        )
+        source_mtime = max(
+            source_mtime,
+            max((p.stat().st_mtime for p in codex_files), default=0.0),
         )
     for root in antigravity_roots():
         # New steps land in the -wal file first, so it counts as a source change too.
@@ -361,12 +376,12 @@ def _build_prompt_lines(conn: sqlite3.Connection, query: str | None = None) -> l
     else:
         # Recent prompts excluding slash commands and image-only entries
         rows = conn.execute(
-            """
+            f"""
             SELECT p.prompt_text, p.timestamp, p.project,
                    COALESCE(c.display_name, c.name), c.md_path, c.source, 0 as rank
             FROM prompts p
             JOIN conversations c ON p.session_id = c.session_id
-            WHERE p.prompt_text NOT GLOB '/[a-z]*'
+            WHERE {_SQL_NOT_BARE_SLASH}
               AND p.prompt_text NOT GLOB '[[]Image #[0-9]*[]]'
               AND LENGTH(TRIM(p.prompt_text)) > 0
             ORDER BY p.timestamp DESC
@@ -1085,11 +1100,11 @@ def cmd_recent(args: argparse.Namespace, db_path: Path):
         )
     else:
         rows = conn.execute(
-            """
+            f"""
             SELECT p.prompt_text, p.timestamp, p.project, COALESCE(c.display_name, c.name), c.md_path
             FROM prompts p
             JOIN conversations c ON p.session_id = c.session_id
-            WHERE p.prompt_text NOT GLOB '/[a-z]*'
+            WHERE {_SQL_NOT_BARE_SLASH}
               AND p.prompt_text NOT GLOB '[[]Image #[0-9]*[]]'
               AND LENGTH(TRIM(p.prompt_text)) > 0
             ORDER BY p.timestamp DESC
@@ -1477,10 +1492,10 @@ def _dispatch_hidden_command(args: argparse.Namespace, db_path: Path) -> bool:
     if cmd == "_fzf-widget-lines":
         conn = sqlite3.connect(str(db_path))
         rows = conn.execute(
-            """
+            f"""
             SELECT p.prompt_text, p.timestamp
             FROM prompts p
-            WHERE p.prompt_text NOT GLOB '/[a-z]*'
+            WHERE {_SQL_NOT_BARE_SLASH}
               AND p.prompt_text NOT GLOB '[[]Image #[0-9]*[]]'
               AND LENGTH(TRIM(p.prompt_text)) > 0
             ORDER BY p.timestamp DESC
