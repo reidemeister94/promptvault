@@ -5,11 +5,13 @@ from __future__ import annotations
 import argparse
 import os
 import re
+import shlex
 import shutil
 import sqlite3
 import subprocess
 import sys
 import time
+from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
@@ -50,6 +52,13 @@ GREEN_24 = "\033[38;2;166;227;161m"
 MAUVE = "\033[38;2;203;166;247m"
 PEACH = "\033[38;2;250;179;135m"
 BLUE = "\033[38;2;137;180;250m"
+# High-contrast match highlight: bold dark text on Catppuccin Peach background
+HIGHLIGHT_START = "\033[1;30;48;2;250;179;135m"
+HIGHLIGHT_END = RESET
+
+_ANSI_SGR_RE = re.compile(r"\x1b\[[0-9;]*m")
+_PROMPT_HEADING_RE = re.compile(r"^## Prompt (\d+)\b")
+_PREVIEW_WINDOW_BASE = "down:40%:wrap:~3"
 
 
 def _source_badge(source: str) -> str:
@@ -364,21 +373,46 @@ def _build_conversation_lines(
     return lines
 
 
-def _build_prompt_lines(conn: sqlite3.Connection, query: str | None = None) -> list[str]:
-    """Build individual prompt lines for fzf. Format: 'md_path\\tMM-DD HH:MM  project  prompt'.
+def _fts_search_prompt_rows(conn: sqlite3.Connection, query: str, limit: int = 500) -> list:
+    """FTS5 search returning prompt rows including session_id and seq for prompt-mode fzf."""
+    sql = """
+        SELECT p.prompt_text, p.timestamp, p.project, COALESCE(c.display_name, c.name), c.md_path,
+               c.source, bm25(prompts_fts) AS rank, p.session_id, p.seq
+        FROM prompts_fts
+        JOIN prompts p ON prompts_fts.rowid = p.id
+        JOIN conversations c ON p.session_id = c.session_id
+        WHERE prompts_fts MATCH ?
+        ORDER BY rank
+        LIMIT ?
+    """
+    fts_query = _fts_prepare_query(query)
+    try:
+        rows = conn.execute(sql, (fts_query, limit)).fetchall()
+        if not rows:
+            words = _fts_tokenize(query)
+            if len(words) > 1:
+                or_query = " OR ".join(w + "*" for w in words)
+                rows = conn.execute(sql, (or_query, limit)).fetchall()
+        return rows
+    except sqlite3.OperationalError:
+        return []
 
+
+def _build_prompt_lines(conn: sqlite3.Connection, query: str | None = None) -> list[str]:
+    """Build individual prompt lines for fzf.
+
+    Format: 'md_path\\tMM-DD HH:MM  badge  project  prompt\\tsession_id\\tseq'.
     If query is provided, uses FTS search for BM25-ranked results.
     Otherwise returns recent prompts (excluding slash commands and image-only entries).
     """
     if query and query.strip():
-        # FTS search: join prompts_fts + prompts + conversations to get md_path
-        rows = _fts_search(conn, query, limit=500)
+        rows = _fts_search_prompt_rows(conn, query, limit=500)
     else:
-        # Recent prompts excluding slash commands and image-only entries
         rows = conn.execute(
             f"""
             SELECT p.prompt_text, p.timestamp, p.project,
-                   COALESCE(c.display_name, c.name), c.md_path, c.source, 0 as rank
+                   COALESCE(c.display_name, c.name), c.md_path, c.source, 0 as rank,
+                   p.session_id, p.seq
             FROM prompts p
             JOIN conversations c ON p.session_id = c.session_id
             WHERE {_SQL_NOT_BARE_SLASH}
@@ -390,13 +424,16 @@ def _build_prompt_lines(conn: sqlite3.Connection, query: str | None = None) -> l
         ).fetchall()
 
     lines = []
-    for prompt_text, ts, project, _conv_name, md_path, source, _rank in rows:
+    for prompt_text, ts, project, _conv_name, md_path, source, _rank, sid, seq in rows:
         proj = _short_project(project)
         date_str = ts_to_short(ts)
         prompt_short = truncate(prompt_text, max_len=80)
         badge = _source_badge(source)
         proj_colored = f"{LAVENDER}{proj:16s}{RESET}"
-        line = f"{md_path}\t{DIM}{date_str}{RESET}  {badge}  {proj_colored}  {prompt_short}"
+        line = (
+            f"{md_path}\t{DIM}{date_str}{RESET}  {badge}  {proj_colored}  {prompt_short}"
+            f"\t{sid}\t{seq}"
+        )
         lines.append(line)
     return lines
 
@@ -464,68 +501,436 @@ def _fts_session_ids(conn: sqlite3.Connection, query: str) -> list[str]:
         return []
 
 
-def _fzf_preview_script(vault_dir: Path) -> str:
-    """Shell command for fzf --preview. Uses {q} to highlight the live query.
+@dataclass(frozen=True)
+class MatchInfo:
+    """Location and highlight metadata for a search query inside a conversation file."""
 
-    Outputs 3 metadata lines (pinned via ~3 in preview-window) then prompt content.
+    preview_scroll_line: int
+    file_line: int
+    best_prompt: int | None
+    matched_prompts: list[int]
+    highlight_re: re.Pattern[str] | None
+    search_terms: list[str]
+
+
+def _pv_bin() -> str:
+    """Resolve the promptvault executable used by fzf subcommands."""
+    return shutil.which("promptvault") or f"{sys.executable} -m promptvault.search"
+
+
+def _parse_markdown_preview(text: str) -> tuple[str, str, list[str], int]:
+    """Extract (title, metadata_line, body_lines, body_start_line) from vault markdown.
+
+    Strips YAML frontmatter and top header lines so preview body starts at the first
+    '## Prompt' heading while preserving the 1-based raw file line offset.
     """
-    # {q} is replaced by fzf with the current query string in real time
-    # cat -s squeezes consecutive blank lines into one
-    # First 3 lines: title, metadata fields, separator — pinned by ~3
-    return (
-        f"md_path=$(echo {{}} | cut -f1); "
-        f"file='{vault_dir}/'\"$md_path\"; "
-        f"q={{q}}; "
-        f'if [ ! -f "$file" ]; then echo "File not found"; '
-        f"else "
-        # Line 1: title from markdown heading
-        f"head -20 \"$file\" | grep '^# ' | head -1; "
-        # Line 2: key metadata fields on one line
-        f"head -20 \"$file\" | grep -E '^\\*\\*(Project|Duration|Prompts)\\*\\*' "
-        f"| head -3 | tr '\\n' ' '; echo; "
-        # Line 3: separator
-        f"echo '---'; "
-        # Prompt content: prefer bat for syntax highlighting, fall back to sed+grep
-        f"if command -v bat >/dev/null 2>&1; then "
-        f'bat --style=plain --color=always --language=markdown "$file" 2>/dev/null | '
-        # Skip first 3 lines (already shown as header) via tail
-        f"tail -n +4; "
-        f'elif [ -n "$q" ]; then '
-        f"sed -n '/^## Prompt/,$p' \"$file\" | cat -s | "
-        f"GREP_COLOR='1;33' grep --color=always -i -E \"$q|$\"; "
-        f"else "
-        f"sed -n '/^## Prompt/,$p' \"$file\" | cat -s; "
-        f"fi; "
-        f"fi"
+    raw_lines = text.splitlines()
+    in_frontmatter = bool(raw_lines and raw_lines[0].strip() == "---")
+    title = ""
+    meta_parts: list[str] = []
+    body_start_idx: int | None = None
+    last_header_sep_idx: int | None = None
+
+    for idx, line in enumerate(raw_lines):
+        if in_frontmatter:
+            if idx > 0 and line.strip() == "---":
+                in_frontmatter = False
+            continue
+        if line.startswith("## Prompt "):
+            body_start_idx = idx
+            break
+        if not title and line.startswith("# "):
+            title = line
+        elif len(meta_parts) < 3 and re.match(r"^\*\*(Project|Duration|Prompts):?\*\*", line):
+            meta_parts.append(line)
+        elif line.strip() == "---":
+            last_header_sep_idx = idx
+
+    if body_start_idx is None:
+        if last_header_sep_idx is not None:
+            body_start_idx = last_header_sep_idx + 1
+            while body_start_idx < len(raw_lines) and not raw_lines[body_start_idx].strip():
+                body_start_idx += 1
+        else:
+            body_start_idx = 0
+
+    return title, " ".join(meta_parts), raw_lines[body_start_idx:], body_start_idx + 1
+
+
+def _token_regex_str(word: str, *, prefix: bool) -> str:
+    """Match an FTS5 unicode61 token boundary (alphanumeric only, excluding underscore)."""
+    escaped = re.escape(word)
+    return rf"(?<![^\W_]){escaped}" if prefix else rf"(?<![^\W_]){escaped}(?![^\W_])"
+
+
+def _build_match_patterns(
+    query: str, text: str
+) -> tuple[list[re.Pattern[str]], re.Pattern[str] | None, list[str]]:
+    """Build per-token scoring regexes, a combined highlight regex, and matched literal terms."""
+    tokens = _fts_tokenize(query)
+    if not tokens:
+        return [], None, []
+
+    group_patterns: list[re.Pattern[str]] = []
+    highlight_parts: list[str] = []
+    search_terms: list[str] = []
+
+    # Preserve hyphenated phrases (e.g. "best-pr" from "/best-pr") as continuous highlights.
+    for raw_part in _FTS_STRIP_RE.sub("", query).split():
+        if "-" in raw_part:
+            phrase_re = re.compile(_token_regex_str(raw_part, prefix=True), re.IGNORECASE)
+            if phrase_re.search(text):
+                highlight_parts.append(phrase_re.pattern)
+
+    for i, tok in enumerate(tokens):
+        is_last = i == len(tokens) - 1
+        exact_re = re.compile(_token_regex_str(tok, prefix=is_last), re.IGNORECASE)
+        if exact_re.search(text):
+            group_patterns.append(exact_re)
+            highlight_parts.append(exact_re.pattern)
+            search_terms.append(tok)
+            continue
+
+        # Fall back to SYNONYMS only when the user's exact token does not appear in this file.
+        lower = tok.lower()
+        matched_syns = [
+            syn
+            for syn in SYNONYMS.get(lower, [])
+            if re.search(_token_regex_str(syn, prefix=is_last), text, re.IGNORECASE)
+        ]
+        if matched_syns:
+            syn_pat = "|".join(_token_regex_str(s, prefix=is_last) for s in matched_syns)
+            group_patterns.append(re.compile(f"(?:{syn_pat})", re.IGNORECASE))
+            highlight_parts.append(f"(?:{syn_pat})")
+            search_terms.extend(matched_syns)
+            continue
+
+        # Last-resort substring match so non-boundary hits still highlight.
+        sub_re = re.compile(re.escape(tok), re.IGNORECASE)
+        if sub_re.search(text):
+            group_patterns.append(sub_re)
+            highlight_parts.append(sub_re.pattern)
+            search_terms.append(tok)
+
+    if not highlight_parts:
+        return [], None, []
+
+    deduped_terms = list(dict.fromkeys(search_terms))
+    combined = re.compile("|".join(highlight_parts), re.IGNORECASE)
+    return group_patterns, combined, deduped_terms
+
+
+def _split_prompt_sections(body_lines: list[str]) -> list[tuple[int | None, int, int]]:
+    """Split preview body lines into (prompt_num, start_idx, end_idx) ranges."""
+    starts: list[tuple[int, int]] = []
+    for idx, line in enumerate(body_lines):
+        m = _PROMPT_HEADING_RE.match(line)
+        if m:
+            starts.append((int(m.group(1)), idx))
+    if not starts:
+        return [(None, 0, len(body_lines))] if body_lines else []
+
+    sections: list[tuple[int | None, int, int]] = []
+    for i, (num, start_idx) in enumerate(starts):
+        end_idx = starts[i + 1][1] if i + 1 < len(starts) else len(body_lines)
+        sections.append((num, start_idx, end_idx))
+    return sections
+
+
+def _best_line_in_section(
+    body_lines: list[str],
+    start_idx: int,
+    end_idx: int,
+    patterns: list[re.Pattern[str]],
+    *,
+    has_heading: bool,
+) -> int | None:
+    """Return the 0-based body index of the line matching the most distinct patterns."""
+    content_start = start_idx + 1 if has_heading else start_idx
+    best_idx: int | None = None
+    best_score = 0
+    for idx in range(content_start, end_idx):
+        line = body_lines[idx]
+        score = sum(1 for p in patterns if p.search(line))
+        if score > best_score:
+            best_score = score
+            best_idx = idx
+    return best_idx
+
+
+def _locate_match(
+    body_lines: list[str],
+    body_start_line: int,
+    query: str,
+    prompt_seq: int | None = None,
+) -> MatchInfo:
+    """Find the best matching prompt/line for scrolling preview and opening in editor."""
+    sections = _split_prompt_sections(body_lines)
+    patterns, highlight_re, search_terms = _build_match_patterns(query, "\n".join(body_lines))
+
+    matched_prompts: list[int] = []
+    best_section: tuple[int | None, int, int] | None = None
+    best_section_score = 0
+
+    if patterns:
+        for num, start_idx, end_idx in sections:
+            content_start = start_idx + 1 if num is not None else start_idx
+            section_text = "\n".join(body_lines[content_start:end_idx])
+            score = sum(1 for p in patterns if p.search(section_text))
+            if score > 0:
+                if num is not None:
+                    matched_prompts.append(num)
+                if score > best_section_score:
+                    best_section_score = score
+                    best_section = (num, start_idx, end_idx)
+
+    # Prompt mode (ctrl-t): lock target section to the selected prompt seq.
+    target_section = best_section
+    if prompt_seq is not None:
+        for sec in sections:
+            if sec[0] == prompt_seq:
+                target_section = sec
+                break
+
+    if target_section is None:
+        return MatchInfo(1, 1, None, matched_prompts, highlight_re, search_terms)
+
+    num, start_idx, end_idx = target_section
+    best_line_idx = (
+        _best_line_in_section(body_lines, start_idx, end_idx, patterns, has_heading=num is not None)
+        if patterns
+        else None
+    )
+    match_idx = best_line_idx if best_line_idx is not None else start_idx
+
+    # Show the "## Prompt N" heading when the match sits close to it; otherwise 2 lines above.
+    scroll_body_idx = start_idx if match_idx - start_idx <= 5 else max(start_idx, match_idx - 2)
+    preview_scroll_line = 4 + scroll_body_idx  # 3 pinned header lines sit above body_lines
+    file_line = body_start_line + match_idx
+    return MatchInfo(
+        preview_scroll_line, file_line, num, matched_prompts, highlight_re, search_terms
     )
 
 
-def _fzf_prompt_preview_script(vault_dir: Path) -> str:
-    """Shell preview for prompt mode: show full conversation scrolled to matching prompt.
+def _highlight_ansi_line(line: str, pattern: re.Pattern[str]) -> str:
+    """Highlight regex matches in an ANSI-styled line without corrupting escape sequences."""
+    plain = _ANSI_SGR_RE.sub("", line)
+    matches = [(m.start(), m.end()) for m in pattern.finditer(plain) if m.end() > m.start()]
+    if not matches:
+        return line
 
-    Extracts a prompt text fragment from the fzf line (field 2), finds its line number
-    in the conversation file, and displays the file starting from that line.
-    """
+    out: list[str] = []
+    match_idx = 0
+    in_match = False
+    vis_pos = 0
+    active_sgr = ""
+
+    for token in re.finditer(r"\x1b\[[0-9;]*m|[^\x1b]+|\x1b", line):
+        chunk = token.group(0)
+        if chunk.startswith("\x1b[") and chunk.endswith("m"):
+            active_sgr = "" if chunk in ("\x1b[0m", "\x1b[m") else chunk
+            if not in_match:
+                out.append(chunk)
+            continue
+
+        idx = 0
+        chunk_len = len(chunk)
+        while idx < chunk_len:
+            if match_idx >= len(matches):
+                out.append(chunk[idx:])
+                vis_pos += chunk_len - idx
+                break
+            m_start, m_end = matches[match_idx]
+            if not in_match:
+                if vis_pos + (chunk_len - idx) <= m_start:
+                    out.append(chunk[idx:])
+                    vis_pos += chunk_len - idx
+                    break
+                take = m_start - vis_pos
+                if take > 0:
+                    out.append(chunk[idx : idx + take])
+                    idx += take
+                    vis_pos += take
+                out.append(HIGHLIGHT_START)
+                in_match = True
+            else:
+                remaining = m_end - vis_pos
+                take = min(remaining, chunk_len - idx)
+                out.append(chunk[idx : idx + take])
+                idx += take
+                vis_pos += take
+                if vis_pos == m_end:
+                    out.append(HIGHLIGHT_END)
+                    if active_sgr:
+                        out.append(active_sgr)
+                    in_match = False
+                    match_idx += 1
+    if in_match:
+        out.append(HIGHLIGHT_END)
+    return "".join(out)
+
+
+def _format_match_badge(matched_prompts: list[int]) -> str:
+    """Format compact match summary prepended to preview metadata header."""
+    if not matched_prompts:
+        return ""
+    shown = ", ".join(f"#{n}" for n in matched_prompts[:5])
+    extra = f" +{len(matched_prompts) - 5}" if len(matched_prompts) > 5 else ""
+    label = "match" if len(matched_prompts) == 1 else "matches"
+    return f"{PEACH}{BOLD}{len(matched_prompts)} {label} ({shown}{extra}){RESET}"
+
+
+def _render_preview_body(body_lines: list[str]) -> list[str]:
+    """Syntax-highlight preview body with bat when available, preserving 1:1 line count."""
+    if not body_lines:
+        return []
+    if shutil.which("bat"):
+        try:
+            proc = subprocess.run(
+                [
+                    "bat",
+                    "--paging=never",
+                    "--wrap=never",
+                    "--style=plain",
+                    "--color=always",
+                    "--language=markdown",
+                ],
+                input="\n".join(body_lines) + "\n",
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            if proc.returncode == 0:
+                rendered = proc.stdout.splitlines()
+                if len(rendered) == len(body_lines):
+                    return rendered
+        except OSError:
+            pass
+    return [
+        f"{PEACH}{BOLD}{ln}{RESET}" if _PROMPT_HEADING_RE.match(ln) else ln for ln in body_lines
+    ]
+
+
+def _render_preview(
+    file_path: Path,
+    query: str = "",
+    prompt_seq: int | None = None,
+    *,
+    inline_scroll: bool = False,
+) -> tuple[str, int]:
+    """Render conversation preview with highlighted query matches and compute scroll line."""
+    if not file_path.is_file():
+        return "File not found\n", 1
+
+    text = file_path.read_text(encoding="utf-8", errors="replace")
+    title, meta, body_lines, body_start_line = _parse_markdown_preview(text)
+    match = _locate_match(body_lines, body_start_line, query, prompt_seq=prompt_seq)
+
+    rendered_body = _render_preview_body(body_lines)
+    if match.highlight_re is not None:
+        rendered_body = [_highlight_ansi_line(ln, match.highlight_re) for ln in rendered_body]
+
+    if inline_scroll and match.preview_scroll_line > 4:
+        rendered_body = rendered_body[match.preview_scroll_line - 4 :]
+
+    badge = _format_match_badge(match.matched_prompts)
+    meta_line = f"{badge} · {meta}" if badge and meta else (badge or meta)
+    output = "\n".join([title, meta_line, "---", *rendered_body]) + "\n"
+    return output, match.preview_scroll_line
+
+
+def _preview_scroll_offset(file_path: Path, query: str = "", prompt_seq: int | None = None) -> int:
+    """Compute only the 1-based preview scroll line without invoking bat."""
+    if not file_path.is_file():
+        return 1
+    text = file_path.read_text(encoding="utf-8", errors="replace")
+    _, _, body_lines, body_start_line = _parse_markdown_preview(text)
+    return _locate_match(
+        body_lines, body_start_line, query, prompt_seq=prompt_seq
+    ).preview_scroll_line
+
+
+def _escape_ere(term: str) -> str:
+    """Escape a literal term for POSIX extended regex (less / vim \\v)."""
+    return re.sub(r"([.^$*+?()\[\]{}\\|/])", r"\\\1", term)
+
+
+def _build_editor_cmd(
+    editor: str, file_path: Path, query: str = "", prompt_seq: int | None = None
+) -> list[str]:
+    """Build an editor/pager argv that jumps to the matched line and highlights query terms."""
+    parts = shlex.split(editor) if editor.strip() else ["less"]
+    prog = Path(parts[0]).name
+    if not file_path.is_file() or (not query.strip() and prompt_seq is None):
+        return [*parts, str(file_path)]
+
+    text = file_path.read_text(encoding="utf-8", errors="replace")
+    _, _, body_lines, body_start_line = _parse_markdown_preview(text)
+    match = _locate_match(body_lines, body_start_line, query, prompt_seq=prompt_seq)
+    if match.file_line <= 1 and not match.search_terms:
+        return [*parts, str(file_path)]
+
+    ere = "|".join(_escape_ere(t) for t in match.search_terms)
+    if prog == "less":
+        if ere:
+            return [*parts, "-I", "-j", "4", f"+/({ere})\n{match.file_line}g", str(file_path)]
+        return [*parts, "-j", "4", f"+{match.file_line}g", str(file_path)]
+    if prog in {"vim", "nvim", "vi"}:
+        if ere:
+            vim_pat = ere.replace("'", "''")
+            return [
+                *parts,
+                f"+{match.file_line}",
+                "-c",
+                f"set hlsearch ic | let @/='\\v({vim_pat})'",
+                str(file_path),
+            ]
+        return [*parts, f"+{match.file_line}", str(file_path)]
+    if prog in {"nano", "emacs", "micro"}:
+        return [*parts, f"+{match.file_line}", str(file_path)]
+    if prog in {"code", "cursor", "subl"}:
+        return [*parts, "-g", f"{file_path}:{match.file_line}"]
+    return [*parts, str(file_path)]
+
+
+def _fzf_preview_script(
+    vault_dir: Path, *, pv_bin: str | None = None, inline_scroll: bool = False
+) -> str:
+    """Command for fzf --preview. Renders pinned header + highlighted conversation."""
+    bin_cmd = pv_bin or _pv_bin()
+    quoted_vault = shlex.quote(str(vault_dir))
+    flag = " --inline-scroll" if inline_scroll else ""
     return (
-        f"md_path=$(echo {{}} | cut -f1); "
-        f"file='{vault_dir}/'\"$md_path\"; "
-        f'if [ ! -f "$file" ]; then echo "File not found"; '
-        f"else "
-        # Extract prompt fragment (first 40 chars of visible field) for grep
-        f"fragment=$(echo {{}} | cut -f2 | sed 's/^[0-9-]* [0-9:]* *//' "
-        f"| sed 's/^ *[^ ]* *//' | head -c 40); "
-        # Find line number of matching prompt in the conversation file
-        f'line=$(grep -n -F "$fragment" "$file" 2>/dev/null | head -1 | cut -d: -f1); '
-        # Show file with bat (scrolled) or sed fallback
-        f'if command -v bat >/dev/null 2>&1 && [ -n "$line" ]; then '
-        f"bat --style=plain --color=always --language=markdown "
-        f'--line-range "$line:" "$file" 2>/dev/null; '
-        f'elif [ -n "$line" ]; then '
-        f'sed -n "${{line}},\\$p" "$file" | cat -s; '
-        f"else "
-        f'cat -s "$file"; '
-        f"fi; "
-        f"fi"
+        f"{bin_cmd} _fzf-preview --vault={quoted_vault} "
+        f"--file={{1}} --query={{q}} --seq={{4}}{flag}"
+    )
+
+
+def _fzf_scroll_transform_script(vault_dir: Path, pv_bin: str) -> str:
+    """fzf transform script that auto-scrolls the preview window to the matched line."""
+    quoted_vault = shlex.quote(str(vault_dir))
+    offset_cmd = (
+        f"{pv_bin} _fzf-preview-offset --vault={quoted_vault} "
+        f"--file={{1}} --query={{q}} --seq={{4}}"
+    )
+    return (
+        'if [ "${FZF_PREVIEW_LINES:-0}" -gt 0 ]; then '
+        "q={q}; seq={4}; "
+        'if [ -n "$q" ] || [ -n "$seq" ]; then '
+        f"line=$({offset_cmd} 2>/dev/null); line=${{line:-1}}; "
+        f'echo "change-preview-window({_PREVIEW_WINDOW_BASE}:+$line)"; '
+        "else "
+        f'echo "change-preview-window({_PREVIEW_WINDOW_BASE}:+1)"; '
+        "fi; "
+        "fi"
+    )
+
+
+def _fzf_open_cmd(vault_dir: Path, editor: str, pv_bin: str) -> str:
+    """Command for fzf enter/ctrl-o bindings that opens the file at the matched line."""
+    return (
+        f"{pv_bin} _fzf-open --editor={shlex.quote(editor)} "
+        f"--vault={shlex.quote(str(vault_dir))} --file={{1}} --query={{q}} --seq={{4}}"
     )
 
 
@@ -767,7 +1172,7 @@ def _build_transform_bindings(pv_bin: str, db_path: Path) -> list[str]:
 
 
 def _build_version_gated_flags(
-    fzf_ver: tuple[int, ...], vault_dir: Path, conv_count: int = 0
+    fzf_ver: tuple[int, ...], vault_dir: Path, conv_count: int = 0, pv_bin: str | None = None
 ) -> list[str]:
     """Build fzf flags that require specific fzf versions."""
     flags: list[str] = []
@@ -775,7 +1180,8 @@ def _build_version_gated_flags(
         flags.append("--scheme=history")
     if fzf_ver >= (0, 38, 0):
         editor = os.environ.get("EDITOR", "less")
-        flags.extend(["--bind", f"ctrl-o:become({editor} {vault_dir}/{{1}})"])
+        open_cmd = _fzf_open_cmd(vault_dir, editor, pv_bin or _pv_bin())
+        flags.extend(["--bind", f"ctrl-o:become({open_cmd})"])
     if fzf_ver >= (0, 53, 0):
         flags.append("--highlight-line")
     if fzf_ver >= (0, 54, 0):
@@ -838,6 +1244,9 @@ def _run_fzf(
     if not header:
         header = f"{len(lines)} conversations"
 
+    pv_bin = _pv_bin()
+    use_native_scroll = fzf_ver >= (0, 45, 0)
+
     fzf_cmd = [
         "fzf",
         "--ansi",
@@ -845,8 +1254,8 @@ def _run_fzf(
         "--with-nth=2",  # display only the visible part (after tab)
         "--multi",
         "--preview",
-        _fzf_preview_script(vault_dir),
-        "--preview-window=down:40%:wrap:~3",  # bottom to keep footer full-width
+        _fzf_preview_script(vault_dir, pv_bin=pv_bin, inline_scroll=not use_native_scroll),
+        f"--preview-window={_PREVIEW_WINDOW_BASE}",  # bottom to keep footer full-width
         f"--header={header}",
         f"--prompt={prompt}",
         "--no-sort",  # keep our ordering (by date)
@@ -876,9 +1285,8 @@ def _run_fzf(
     # Copy and export via hidden subcommand
     # View detection: conv view exports full conversations, prompt view exports prompt text
     # The subcommand reads {+f} (temp file with selected fzf lines)
-    pv_action = shutil.which("promptvault") or f"{sys.executable} -m promptvault.search"
     action_db = db_path or DEFAULT_DB_PATH
-    action_base = f"{pv_action} --db {action_db} _fzf-action"
+    action_base = f"{pv_bin} --db {action_db} _fzf-action"
 
     if _clipboard_cmd() is not None:
         fzf_cmd.extend(
@@ -895,23 +1303,35 @@ def _run_fzf(
         ]
     )
 
+    editor = os.environ.get("EDITOR", "less")
+    open_cmd = _fzf_open_cmd(vault_dir, editor, pv_bin)
+    scroll_script = _fzf_scroll_transform_script(vault_dir, pv_bin)
+    toggle_preview_bind = (
+        f"ctrl-/:toggle-preview+transform:{scroll_script}"
+        if use_native_scroll
+        else "ctrl-/:toggle-preview"
+    )
     fzf_cmd.extend(
         [
             "--bind",
-            "ctrl-/:toggle-preview",
+            toggle_preview_bind,
             "--bind",
             "tab:toggle,btab:toggle",  # toggle without auto-advance
             "--bind",
             "shift-up:preview-up,shift-down:preview-down",
-            # enter opens editor via execute() and returns to fzf afterward
+            # enter opens editor at the matched line via execute() and returns to fzf afterward
             "--bind",
-            f"enter:execute({os.environ.get('EDITOR', 'less')} {vault_dir}/{{1}})",
+            f"enter:execute({open_cmd})",
             "--history",
             str(output_dir / ".search_history"),
         ]
     )
+    if use_native_scroll:
+        fzf_cmd.extend(["--bind", f"focus,result:transform:{scroll_script}"])
 
-    fzf_cmd.extend(_build_version_gated_flags(fzf_ver, vault_dir, conv_count=len(lines)))
+    fzf_cmd.extend(
+        _build_version_gated_flags(fzf_ver, vault_dir, conv_count=len(lines), pv_bin=pv_bin)
+    )
     footer = _build_footer(fzf_ver, db_path)
     if footer:
         fzf_cmd.append(f"--footer={footer}")
@@ -920,7 +1340,6 @@ def _run_fzf(
 
     # If db_path provided, use FTS search on keystroke instead of fzf's built-in filter
     if db_path:
-        pv_bin = shutil.which("promptvault") or f"{sys.executable} -m promptvault.search"
         reload_cmd = f"{pv_bin} --db {db_path} _fzf-lines {{q}}"
         fzf_cmd.extend(
             [
@@ -1424,6 +1843,29 @@ def build_parser() -> argparse.ArgumentParser:
     # hidden: list distinct tags
     subparsers.add_parser("_fzf-tags")
 
+    # hidden: render highlighted preview for fzf
+    fzf_preview_p = subparsers.add_parser("_fzf-preview")
+    fzf_preview_p.add_argument("--vault", required=True)
+    fzf_preview_p.add_argument("--file", default="")
+    fzf_preview_p.add_argument("--query", default="")
+    fzf_preview_p.add_argument("--seq", default="")
+    fzf_preview_p.add_argument("--inline-scroll", action="store_true")
+
+    # hidden: compute 1-based preview scroll offset for fzf focus/result transform
+    fzf_offset_p = subparsers.add_parser("_fzf-preview-offset")
+    fzf_offset_p.add_argument("--vault", required=True)
+    fzf_offset_p.add_argument("--file", default="")
+    fzf_offset_p.add_argument("--query", default="")
+    fzf_offset_p.add_argument("--seq", default="")
+
+    # hidden: open conversation file in editor/pager jumped to matched line
+    fzf_open_p = subparsers.add_parser("_fzf-open")
+    fzf_open_p.add_argument("--editor", default="less")
+    fzf_open_p.add_argument("--vault", required=True)
+    fzf_open_p.add_argument("--file", default="")
+    fzf_open_p.add_argument("--query", default="")
+    fzf_open_p.add_argument("--seq", default="")
+
     # hidden: widget lines for shell integration (recent prompts, text only)
     subparsers.add_parser("_fzf-widget-lines")
 
@@ -1488,6 +1930,30 @@ def _dispatch_hidden_command(args: argparse.Namespace, db_path: Path) -> bool:
             print(tag)
         tags_conn.close()
         return True
+
+    if cmd == "_fzf-preview":
+        seq = int(args.seq) if args.seq and args.seq.strip().isdigit() else None
+        file_path = Path(args.vault) / args.file if args.file else Path(args.vault)
+        rendered, _ = _render_preview(
+            file_path, args.query or "", prompt_seq=seq, inline_scroll=args.inline_scroll
+        )
+        sys.stdout.write(rendered)
+        return True
+
+    if cmd == "_fzf-preview-offset":
+        seq = int(args.seq) if args.seq and args.seq.strip().isdigit() else None
+        file_path = Path(args.vault) / args.file if args.file else Path(args.vault)
+        offset = _preview_scroll_offset(file_path, args.query or "", prompt_seq=seq)
+        sys.stdout.write(f"{offset}\n")
+        return True
+
+    if cmd == "_fzf-open":
+        if not args.file:
+            return True
+        seq = int(args.seq) if args.seq and args.seq.strip().isdigit() else None
+        file_path = Path(args.vault) / args.file
+        editor_cmd = _build_editor_cmd(args.editor, file_path, args.query or "", prompt_seq=seq)
+        os.execvp(editor_cmd[0], editor_cmd)
 
     if cmd == "_fzf-widget-lines":
         conn = sqlite3.connect(str(db_path))

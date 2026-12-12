@@ -619,11 +619,13 @@ class TestFzfScripts:
         script = _fzf_preview_script(tmp_path / "vault")
         assert "{q}" in script
 
-    def test_preview_script_contains_sed_and_grep(self, tmp_path):
-        """Preview script uses sed to extract prompt sections and grep for highlighting."""
+    def test_preview_script_uses_hidden_preview_subcommand(self, tmp_path):
+        """Preview script invokes the _fzf-preview subcommand with file, query, and seq."""
         script = _fzf_preview_script(tmp_path / "vault")
-        assert "sed" in script
-        assert "grep" in script
+        assert "_fzf-preview" in script
+        assert "--file={1}" in script
+        assert "--query={q}" in script
+        assert "--seq={4}" in script
 
     def test_preview_script_handles_spaces_in_path(self, tmp_path):
         """vault_dir with spaces must still appear correctly embedded in the script."""
@@ -1281,22 +1283,25 @@ class TestRunFzfNewFeatures:
 
 
 class TestPreviewScriptMetadata:
-    def test_preview_script_contains_title_extraction(self, tmp_path):
-        """Preview script must extract title via 'grep ^# '."""
-        script = _fzf_preview_script(tmp_path / "vault")
-        assert "grep '^# '" in script
+    def test_preview_renders_title_metadata_and_separator(self, tmp_path):
+        """Rendered preview outputs title, Project/Duration/Prompts metadata, and '---'."""
+        from promptvault.search import _render_preview
 
-    def test_preview_script_contains_metadata_extraction(self, tmp_path):
-        """Preview script must extract Project/Duration/Prompts metadata."""
-        script = _fzf_preview_script(tmp_path / "vault")
-        assert "Project" in script
-        assert "Duration" in script
-        assert "Prompts" in script
-
-    def test_preview_script_contains_separator(self, tmp_path):
-        """Preview script must output '---' separator line."""
-        script = _fzf_preview_script(tmp_path / "vault")
-        assert "echo '---'" in script
+        md_file = tmp_path / "conv.md"
+        md_file.write_text(
+            "---\nsession_id: s1\n---\n\n# Demo Title\n\n"
+            "**Project:** `/tmp/demo`\n"
+            "**Duration:** 2026-01-01 10:00 - 10:05 (5 min)\n"
+            "**Prompts:** 1\n\n---\n\n## Prompt 1 — 10:00:00\n\nHello world\n",
+            encoding="utf-8",
+        )
+        out, _ = _render_preview(md_file)
+        lines = out.splitlines()
+        assert lines[0] == "# Demo Title"
+        assert "**Project:**" in lines[1]
+        assert "**Duration:**" in lines[1]
+        assert "**Prompts:**" in lines[1]
+        assert lines[2] == "---"
 
 
 # ---------------------------------------------------------------------------
@@ -1899,28 +1904,38 @@ class TestCtrlXExclude:
 
 
 class TestBatPreview:
-    def test_preview_script_contains_bat_detection(self, tmp_path):
-        """Preview script must contain bat detection logic."""
-        from promptvault.search import _fzf_preview_script
+    def test_render_preview_body_uses_bat_when_available(self, monkeypatch):
+        """When bat is installed, _render_preview_body invokes bat with markdown flags."""
+        from promptvault.search import _render_preview_body
 
-        script = _fzf_preview_script(tmp_path / "vault")
-        assert "command -v bat" in script
+        captured_cmd: list[str] = []
 
-    def test_preview_script_contains_bat_command(self, tmp_path):
-        """Preview script must contain bat invocation with markdown language."""
-        from promptvault.search import _fzf_preview_script
+        class FakeProc:
+            returncode = 0
+            stdout = "\x1b[33m## Prompt 1\x1b[0m\nhello\n"
 
-        script = _fzf_preview_script(tmp_path / "vault")
-        assert "bat " in script
-        assert "--language=markdown" in script
+        def fake_run(cmd, **kwargs):
+            captured_cmd.extend(cmd)
+            return FakeProc()
 
-    def test_preview_script_contains_fallback(self, tmp_path):
-        """Preview script must still contain cat/sed fallback."""
-        from promptvault.search import _fzf_preview_script
+        monkeypatch.setattr("promptvault.search.shutil.which", lambda name: "/usr/bin/bat")
+        monkeypatch.setattr("promptvault.search.subprocess.run", fake_run)
 
-        script = _fzf_preview_script(tmp_path / "vault")
-        # The existing sed-based fallback must remain
-        assert "sed" in script
+        rendered = _render_preview_body(["## Prompt 1", "hello"])
+        assert captured_cmd[0] == "bat"
+        assert "--language=markdown" in captured_cmd
+        assert "--wrap=never" in captured_cmd
+        assert rendered == ["\x1b[33m## Prompt 1\x1b[0m", "hello"]
+
+    def test_render_preview_body_falls_back_without_bat(self, monkeypatch):
+        """When bat is unavailable, _render_preview_body still renders prompt headings and text."""
+        from promptvault.search import _render_preview_body
+
+        monkeypatch.setattr("promptvault.search.shutil.which", lambda name: None)
+        rendered = _render_preview_body(["## Prompt 1 — 10:00:00", "hello"])
+        assert len(rendered) == 2
+        assert "Prompt 1" in rendered[0]
+        assert rendered[1] == "hello"
 
 
 # ---------------------------------------------------------------------------
@@ -1929,27 +1944,19 @@ class TestBatPreview:
 
 
 class TestPromptModePreview:
-    def test_prompt_preview_script_exists(self):
-        """_fzf_prompt_preview_script must be importable."""
-        from promptvault.search import _fzf_prompt_preview_script
+    def test_prompt_mode_scrolls_to_selected_prompt_seq(self, tmp_path):
+        """Passing prompt_seq scrolls preview directly to that prompt section."""
+        from promptvault.search import _render_preview
 
-        assert callable(_fzf_prompt_preview_script)
-
-    def test_prompt_preview_scrolls_to_matching_line(self, tmp_path):
-        """Prompt preview script must grep for prompt text and scroll to it."""
-        from promptvault.search import _fzf_prompt_preview_script
-
-        script = _fzf_prompt_preview_script(tmp_path / "vault")
-        # Must use grep -n to find line number for scrolling
-        assert "grep -n" in script
-
-    def test_prompt_preview_differs_from_conv_preview(self, tmp_path):
-        """Prompt preview script must differ from conversation preview."""
-        from promptvault.search import _fzf_preview_script, _fzf_prompt_preview_script
-
-        conv = _fzf_preview_script(tmp_path / "vault")
-        prompt = _fzf_prompt_preview_script(tmp_path / "vault")
-        assert conv != prompt
+        md_file = tmp_path / "conv.md"
+        md_file.write_text(
+            "---\nsession_id: s1\n---\n\n# Demo\n\n**Prompts:** 2\n\n---\n\n"
+            "## Prompt 1 — 10:00:00\n\nfirst\n\n## Prompt 2 — 10:05:00\n\nsecond\n",
+            encoding="utf-8",
+        )
+        out, scroll_line = _render_preview(md_file, query="", prompt_seq=2)
+        lines = out.splitlines()
+        assert "Prompt 2" in lines[scroll_line - 1]
 
 
 # ---------------------------------------------------------------------------

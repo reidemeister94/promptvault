@@ -23,7 +23,7 @@ Always use the `development-skills` plugin for every task on this project (brain
 promptvault-py (`pv`) — Python 3.10+ stdlib-only CLI that turns Claude Code (`~/.claude/history.jsonl`), Codex (`~/.codex/sessions/**/rollout-*.jsonl` + `thread_history_*.sqlite`/`state_*.sqlite` + `history.jsonl` fallback) and Antigravity (`~/.gemini/antigravity{,-cli}/conversations/*.db`, protobuf in SQLite) history, the last two auto-detected, into one searchable markdown vault + SQLite FTS5 DB, browsed with fzf. Each conversation carries a `source` (`claude-code`/`codex`/`antigravity`) — a DB column, a markdown tag, an fzf badge (`cc`/`cx`/`ag`), and a `ctrl-s` filter. Zero runtime deps.
 
 - Entry points: `promptvault`/`pv` → `promptvault.search:main`; `promptvault-sync`/`pv-sync` → `promptvault.sync:main`. Source: `promptvault/{sync,search,hook}.py`.
-- Test: `python -m pytest tests/ -v` (398 tests, synthetic data only — never touch real `~/.claude/`, `~/.codex/` or `~/.gemini/`). Lint/format: `ruff` (line-length=100).
+- Test: `python -m pytest tests/ -v` (416 tests, synthetic data only — never touch real `~/.claude/`, `~/.codex/` or `~/.gemini/`). Lint/format: `ruff` (line-length=100).
 - Docs: plans (HOW) → `docs/plans/`, chronicles (WHY) → `docs/chronicles/`, new records named `YYYY-MM-DD__<slug>.md` (older ones keep their `NNNN__` prefix), all gitignored (local-only); `docs/ATLAS.md` maps them.
 - Machine-specific python env path lives in gitignored `.claude/CLAUDE.md`.
 

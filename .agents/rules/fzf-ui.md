@@ -11,8 +11,8 @@ After ANY change to keybindings, footer, FTS queries, palette, or display format
 
 | Key | Action | fzf min |
 |-----|--------|---------|
-| enter | Open in editor (returns to fzf) | any |
-| ctrl-o | Open in editor (exits fzf) | 0.38 |
+| enter | Open in editor at matched line (returns to fzf) | any |
+| ctrl-o | Open in editor at matched line (exits fzf) | 0.38 |
 | ctrl-y | Copy to clipboard | any |
 | ctrl-e | Export to file | any |
 | ctrl-x | Exclude from results | 0.60 |
@@ -39,7 +39,14 @@ ctrl-s state lives in the prompt marker (`[cc]`/`[cx]`/`[ag]`), detected via `gr
 | Footer `·` groups | 0.53 | `^t mode · ^p proj · ^d date · ^s src · ^b ★fav · ^g show★` (57 chars; max 66 for 80-col) |
 | Fallback (<0.58) | — | Single `--border=rounded`, 256-color, plain footer |
 
-**ANSI constants** (search.py): `BOLD`, `DIM`, `CYAN`, `GREEN`, `YELLOW`, `RESET`, `LAVENDER`(24-bit), `GREEN_24`(24-bit), `MAUVE`(24-bit), `PEACH`(24-bit), `BLUE`(24-bit)
+**ANSI constants** (search.py): `BOLD`, `DIM`, `CYAN`, `GREEN`, `YELLOW`, `RESET`, `LAVENDER`(24-bit), `GREEN_24`(24-bit), `MAUVE`(24-bit), `PEACH`(24-bit), `BLUE`(24-bit), `HIGHLIGHT_START`(bold dark on Peach `#fab387`), `HIGHLIGHT_END`
+
+## Preview match jump & open-at-match
+
+- Preview runs `_fzf-preview` (strips YAML frontmatter, pipes body through `bat --paging=never --wrap=never` when installed, applies ANSI-aware keyword highlighting, prepends match summary `N matches (#...)` to header line 2).
+- On fzf >= 0.45, `focus,result:transform` calls `_fzf-preview-offset` (only when `FZF_PREVIEW_LINES > 0` and `{q}` or `{4}` is non-empty) to emit `change-preview-window(down:40%:wrap:~3:+<line>)`; older fzf falls back to `--inline-scroll`.
+- Prompt mode (`ctrl-t`) emits 4 tab fields (`md_path\tvisible\tsession_id\tseq`) so `{4}` locks preview and open to that exact prompt.
+- `enter` / `ctrl-o` invoke `_fzf-open` (`os.execvp`) to jump and highlight in `less` (`-I -j 4 +/(pat)\n<line>g`), `vim`/`nvim` (`+<line>` + `hlsearch`), `nano`/`emacs`/`micro` (`+<line>`), and `code`/`cursor`/`subl` (`-g file:line`).
 
 ## Shell widget
 

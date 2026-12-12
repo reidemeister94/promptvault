@@ -253,8 +253,11 @@ class TestBuildPromptLines:
         assert len(lines) >= 1
         for line in lines:
             parts = line.split("\t")
-            assert len(parts) == 2, f"Expected tab-separated md_path\\tvisible, got: {line!r}"
+            assert len(parts) == 4, (
+                f"Expected tab-separated md_path\\tvisible\\tsession_id\\tseq, got: {line!r}"
+            )
             assert parts[0].endswith(".md")
+            assert parts[3].isdigit()
 
     def test_returns_lines_with_fts_query(self, db_path: Path):
         """FTS query filters results to matching prompts."""
