@@ -13,5 +13,5 @@
 ## Checklist
 
 - [ ] Tests pass (`pytest tests/ -v`)
-- [ ] Linter passes (`ruff check .`)
+- [ ] Linter and formatter pass (`ruff check . && ruff format --check .`)
 - [ ] No new dependencies added (zero-dep policy)

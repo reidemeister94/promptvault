@@ -1,14 +1,14 @@
 [project]
 name = "promptvault-py"
 version = "0.0.11"
-description = "Turn your Claude Code conversation history into a searchable markdown library + SQLite database"
+description = "Search your Claude Code, Codex, and Antigravity conversations from the terminal — Markdown vault + SQLite FTS5 + fzf"
 readme = "README.md"
 license = "MIT"
 requires-python = ">=3.10"
 authors = [
     {name = "Silvio Pavanetto"},
 ]
-keywords = ["claude", "claude-code", "prompt", "history", "obsidian", "sqlite"]
+keywords = ["claude-code", "codex", "antigravity", "prompt-history", "fzf", "sqlite", "markdown", "obsidian", "cli"]
 classifiers = [
     "Development Status :: 3 - Alpha",
     "Environment :: Console",

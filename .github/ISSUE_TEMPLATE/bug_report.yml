@@ -28,8 +28,9 @@ body:
       label: Steps to reproduce
       description: How can we reproduce this?
       placeholder: |
-        1. Run `promptvault-sync`
-        2. ...
+        1. Run `pv-sync`
+        2. Run `pv search "..."`
+        3. ...
     validations:
       required: true
 
@@ -53,6 +54,6 @@ body:
     id: version
     attributes:
       label: promptvault version
-      placeholder: "e.g., 0.1.0 (run: python -c 'import promptvault; print(promptvault.__version__)')"
+      placeholder: "e.g., 0.0.11 (run: python -c 'import promptvault; print(promptvault.__version__)')"
     validations:
       required: false

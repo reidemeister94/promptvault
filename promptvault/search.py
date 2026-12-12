@@ -1766,7 +1766,7 @@ def _cmd_shell_init(shell: str) -> None:
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="promptvault",
-        description="Search your Claude Code prompt history",
+        description="Search your Claude Code, Codex, and Antigravity prompt history",
     )
     parser.add_argument(
         "--db",
