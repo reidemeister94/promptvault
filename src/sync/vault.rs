@@ -131,7 +131,8 @@ fn index(docs: &mut [Document], total: usize, now: Timestamp) -> Result<String> 
 }
 
 fn store(
-    tx: &Connection,
+    conversation: &mut rusqlite::Statement,
+    insert: &mut rusqlite::Statement,
     id: &str,
     mut s: Session,
     used: &mut HashSet<String>,
@@ -165,23 +166,17 @@ fn store(
         path = format!("{prefix}__{id}__{name}.md");
         ensure!(used.insert(path.clone()), "Duplicate vault path {path}");
     }
-    tx.execute(
-        "INSERT INTO conversations VALUES (?,?,?,?,?,?,?,?,?)",
-        params![
-            id,
-            name,
-            s.title,
-            project,
-            start.as_millisecond(),
-            end.as_millisecond(),
-            count as i64,
-            path,
-            s.source
-        ],
-    )?;
-    let mut insert = tx.prepare(
-        "INSERT INTO prompts(session_id,prompt_text,timestamp,project,seq) VALUES (?,?,?,?,?)",
-    )?;
+    conversation.execute(params![
+        id,
+        name,
+        s.title,
+        project,
+        start.as_millisecond(),
+        end.as_millisecond(),
+        count as i64,
+        path,
+        s.source
+    ])?;
     for (i, p) in s.prompts.iter().enumerate() {
         insert.execute(params![id, p.text.trim(), p.ts, p.project, i as i64 + 1])?;
     }
@@ -194,56 +189,168 @@ fn store(
     Ok((Document { start, path, link }, body))
 }
 
+fn generated(text: &[u8], id: &str) -> bool {
+    text.starts_with(format!("---\nsession_id: {id}\n").as_bytes())
+        || text.starts_with(format!("---\r\nsession_id: {id}\r\n").as_bytes())
+}
+
+struct Publication {
+    root: std::path::PathBuf,
+    stage: tempfile::TempDir,
+    fresh: bool,
+    dirs: HashSet<std::path::PathBuf>,
+    changes: Vec<(std::path::PathBuf, bool)>,
+}
+impl Publication {
+    fn new(out: &Path) -> Result<Self> {
+        let root = out.join("vault");
+        let fresh = !root.try_exists()?;
+        ensure!(!root.is_symlink() && (fresh || root.is_dir()), "Expected a local vault directory");
+        let stage = tempfile::tempdir_in(out)?;
+        private_dir(&stage.path().join("new"))?;
+        Ok(Self { root, stage, fresh, dirs: HashSet::new(), changes: Vec::new() })
+    }
+    fn stage(&mut self, relative: &str, id: Option<&str>, body: String) -> Result<()> {
+        let file = Path::new(relative);
+        let path = self.root.join(file);
+        let dir = file.parent().context("Missing vault directory")?;
+        if self.dirs.insert(dir.into()) && !self.fresh {
+            ensure!(
+                dir.ancestors().all(|d| !self.root.join(d).is_symlink()),
+                "Unexpected symlink in vault"
+            );
+            private_dir(&self.root.join(dir))?;
+        }
+        let backup = if !self.fresh && path.try_exists()? {
+            ensure!(!path.is_symlink() && path.is_file(), "Invalid destination {}", path.display());
+            let old = fs::read(&path)?;
+            if old == body.as_bytes() {
+                return Ok(());
+            }
+            let owned = match id {
+                Some(id) => generated(&old, id),
+                None => old.starts_with(b"# Prompt Vault Index"),
+            };
+            ensure!(owned, "Refusing to overwrite an unrelated file at {}", path.display());
+            fs::write(self.stage.path().join(self.changes.len().to_string()), old)?;
+            true
+        } else {
+            false
+        };
+        let staged = self.stage.path().join("new").join(file);
+        private_dir(staged.parent().context("Invalid staging path")?)?;
+        fs::write(staged, body)?;
+        if !self.fresh {
+            self.changes.push((file.into(), backup));
+        }
+        Ok(())
+    }
+    fn publish(self, tx: rusqlite::Transaction) -> Result<()> {
+        let new = self.stage.path().join("new");
+        if self.fresh {
+            fs::rename(&new, &self.root)?;
+            if let Err(e) = tx.commit() {
+                fs::rename(&self.root, new)?;
+                return Err(e.into());
+            }
+            return Ok(());
+        }
+        // Keep old bytes until both the last rename and the SQLite commit have succeeded.
+        let mut applied = 0;
+        let result = (|| -> Result<()> {
+            for (file, _) in &self.changes {
+                fs::rename(new.join(file), self.root.join(file))?;
+                applied += 1;
+            }
+            tx.commit()?;
+            Ok(())
+        })();
+        if let Err(cause) = result {
+            for (i, (file, backup)) in self.changes[..applied].iter().enumerate().rev() {
+                let path = self.root.join(file);
+                let undo = if *backup {
+                    fs::rename(self.stage.path().join(i.to_string()), path)
+                } else {
+                    fs::remove_file(path)
+                };
+                if let Err(e) = undo {
+                    let saved = self.stage.keep();
+                    anyhow::bail!("{cause}. Rollback failed: {e}. Backups: {}", saved.display());
+                }
+            }
+            return Err(cause);
+        }
+        Ok(())
+    }
+}
+
 pub(super) fn build(out: &Path, sessions: Sessions, started: Timestamp) -> Result<()> {
-    let root = out.join("vault");
-    private_dir(&root)?;
-    let stage = tempfile::tempdir_in(&root)?;
+    let mut files = Publication::new(out)?;
     let mut db = Connection::open(out.join("prompts.db"))?;
     db.pragma_update(None, "journal_mode", "WAL")?;
     let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
     let old = if tx.table_exists(None, "conversations")? {
-        tx.prepare("SELECT md_path FROM conversations WHERE md_path IS NOT NULL")?
-            .query_map([], |r| r.get::<_, String>(0))?
+        tx.prepare("SELECT md_path,session_id FROM conversations WHERE md_path IS NOT NULL")?
+            .query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)))?
             .collect::<Result<Vec<_>, _>>()?
     } else {
         Vec::new()
     };
     tx.execute_batch("DROP TABLE IF EXISTS prompts_fts; DROP TABLE IF EXISTS prompts; DROP TABLE IF EXISTS conversations;")?;
     tx.execute_batch(include_str!("schema.sql"))?;
-    let mut docs = Vec::new();
-    let mut used = HashSet::new();
-    let mut changed = Vec::new();
+    let mut docs = Vec::with_capacity(sessions.len());
+    let mut used = HashSet::with_capacity(sessions.len());
     let mut total = 0;
-    for (id, s) in sessions {
-        total += s.prompts.len();
-        let (doc, body) = store(&tx, &id, s, &mut used)?;
-        let path = root.join(&doc.path);
-        if fs::read(&path).as_deref().ok() != Some(body.as_bytes()) {
-            private_dir(path.parent().context("Invalid vault path")?)?;
-            let tmp = stage.path().join(changed.len().to_string());
-            fs::write(&tmp, body)?;
-            changed.push((tmp, path));
+    {
+        let mut conversation =
+            tx.prepare("INSERT INTO conversations VALUES (?,?,?,?,?,?,?,?,?)")?;
+        let mut insert = tx.prepare(
+            "INSERT INTO prompts(session_id,prompt_text,timestamp,project,seq) VALUES (?,?,?,?,?)",
+        )?;
+        for (id, s) in sessions {
+            total += s.prompts.len();
+            let (doc, body) = store(&mut conversation, &mut insert, &id, s, &mut used)?;
+            files.stage(&doc.path, Some(&id), body)?;
+            docs.push(doc);
         }
-        docs.push(doc);
     }
-    let staged_index = stage.path().join("_index.md");
-    fs::write(&staged_index, index(&mut docs, total, started)?)?;
-    changed.push((staged_index, root.join("_index.md")));
+    files.stage("_index.md", None, index(&mut docs, total, started)?)?;
     tx.execute("INSERT INTO prompts_fts(prompts_fts) VALUES('rebuild')", [])?;
-    for (tmp, dest) in changed {
-        fs::rename(tmp, dest)?;
-    }
-    tx.commit()?;
-    for file in old {
+    files.publish(tx)?;
+    let root = out.join("vault");
+    for (file, id) in old {
         if !used.contains(&file)
             && file.ends_with(".md")
             && Path::new(&file).components().all(|c| matches!(c, std::path::Component::Normal(_)))
         {
             let path = root.join(file);
-            if path.is_file() {
+            if path.is_file()
+                && !path.ancestors().take_while(|p| *p != root).any(Path::is_symlink)
+                && generated(&fs::read(&path)?, &id)
+            {
                 fs::remove_file(path)?;
             }
         }
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn failed_rename_restores_already_published_files() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().join("vault");
+        fs::create_dir(&root).unwrap();
+        let original = "---\nsession_id: a\nold";
+        fs::write(root.join("a.md"), original).unwrap();
+        let mut files = Publication::new(dir.path()).unwrap();
+        files.stage("a.md", Some("a"), "new".into()).unwrap();
+        files.stage("b.md", Some("b"), "new".into()).unwrap();
+        fs::create_dir(root.join("b.md")).unwrap();
+        let mut db = Connection::open_in_memory().unwrap();
+        assert!(files.publish(db.transaction().unwrap()).is_err());
+        assert_eq!(fs::read_to_string(root.join("a.md")).unwrap(), original);
+    }
 }

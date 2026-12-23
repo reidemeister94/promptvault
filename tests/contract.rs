@@ -315,3 +315,23 @@ fn copies_full_selected_prompts_and_opens_editor_at_match() {
     );
     assert!(fs::read_to_string(v.path("result")).unwrap().starts_with("--flag\n+31\n"));
 }
+
+#[test]
+fn sync_does_not_replace_unrelated_notes_or_publish_half_a_vault() {
+    let v = Vault::sample();
+    let first = query(&v.db(), "SELECT md_path FROM conversations ORDER BY session_id LIMIT 1");
+    let file = v.path("out/vault").join(first[0][0].as_str().unwrap());
+    let original = fs::read(&file).unwrap();
+    let history = include_str!("fixtures/history.jsonl")
+        .replace("now add a redis container", "now add another container");
+    v.write("history.jsonl", &history);
+    let collision = v.path("out/vault/_index.md");
+    fs::remove_file(&collision).unwrap();
+    fs::create_dir(&collision).unwrap();
+    assert!(!v.command().arg("sync").output().unwrap().status.success());
+    assert_eq!(fs::read(&file).unwrap(), original);
+    fs::remove_dir(collision).unwrap();
+    fs::write(&file, "This is a personal note").unwrap();
+    assert!(!v.command().arg("sync").output().unwrap().status.success());
+    assert_eq!(fs::read_to_string(file).unwrap(), "This is a personal note");
+}
