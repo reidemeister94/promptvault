@@ -1,3 +1,29 @@
+## [Unreleased]
+
+## [0.1.0] - 2026-12-23
+
+### Added
+
+- Search Antigravity desktop and CLI prompts alongside Claude Code and Codex
+- Jump to matching lines in the preview and supported editors
+- Capture Claude Code events with `pv hook` and rebuild with `pv sync`
+
+### Changed
+
+- Ship native Rust executables with bundled SQLite FTS5 under the existing package and command names
+- **BREAKING** Replace Python module entry points with native commands. Reinstall editable checkouts after upgrading.
+- Rebuild the index in a transaction and stage only changed vault files
+- Preserve unrelated notes and restore earlier files if publication fails
+
+### Fixed
+
+- Separate sessions sharing an old Markdown path while preserving the original file owner
+- Read current Codex messages and recover pruned sessions from available SQLite or JSONL history
+- Retain referenced Claude Code pastes across cache cleanup
+- Keep custom skill prompts with arguments and skip subagent rollouts
+- Preserve active filters while typing and copy selected prompts without truncation
+- Honor custom Bash widget shortcuts and preserve backslashes in recalled prompts
+
 ## 0.0.11 (2026-07-10)
 
 ### Feat
