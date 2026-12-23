@@ -108,7 +108,6 @@ fn markdown(
 
 struct Document {
     start: Timestamp,
-    path: String,
     link: String,
 }
 fn index(docs: &mut [Document], total: usize, now: Timestamp) -> Result<String> {
@@ -135,8 +134,8 @@ fn store(
     insert: &mut rusqlite::Statement,
     id: &str,
     mut s: Session,
-    used: &mut HashSet<String>,
-) -> Result<(Document, String)> {
+    files: &mut Publication,
+) -> Result<Document> {
     ensure!(
         !id.is_empty() && !id.contains(['/', '\\', ':']) && !id.chars().any(char::is_control),
         "Invalid session ID"
@@ -161,11 +160,8 @@ fn store(
         s.title = candidates.filter_map(title).next().unwrap_or_else(|| "(no text prompts)".into());
     }
     let prefix = start.strftime("%Y/%m/%F");
-    let mut path = format!("{prefix}__{short}__{name}.md");
-    if !used.insert(path.clone()) {
-        path = format!("{prefix}__{id}__{name}.md");
-        ensure!(used.insert(path.clone()), "Duplicate vault path {path}");
-    }
+    let body = markdown(id, s.source, &project, start, end, &s.prompts)?;
+    let path = files.session_path(&prefix.to_string(), &short, id, &name, &body)?;
     conversation.execute(params![
         id,
         name,
@@ -185,19 +181,28 @@ fn store(
         start.strftime("%m-%d"),
         basename(&project)
     );
-    let body = markdown(id, s.source, &project, start, end, &s.prompts)?;
-    Ok((Document { start, path, link }, body))
+    Ok(Document { start, link })
 }
 
-fn generated(text: &[u8], id: &str) -> bool {
-    text.starts_with(format!("---\nsession_id: {id}\n").as_bytes())
-        || text.starts_with(format!("---\r\nsession_id: {id}\r\n").as_bytes())
+fn owner(text: &[u8]) -> Option<&str> {
+    let mut lines = text.split(|&byte| byte == b'\n');
+    let first = lines.next()?;
+    if first != b"---" && first != b"---\r" {
+        return None;
+    }
+    let header = lines.next()?;
+    // Require a complete session_id line before allowing a replacement or a prune.
+    lines.next()?;
+    let header = header.strip_suffix(b"\r").unwrap_or(header);
+    let id = std::str::from_utf8(header.strip_prefix(b"session_id: ")?).ok()?;
+    (!id.is_empty()).then_some(id)
 }
 
 struct Publication {
     root: std::path::PathBuf,
     stage: tempfile::TempDir,
     fresh: bool,
+    used: HashSet<String>,
     dirs: HashSet<std::path::PathBuf>,
     changes: Vec<(std::path::PathBuf, bool)>,
 }
@@ -208,9 +213,49 @@ impl Publication {
         ensure!(!root.is_symlink() && (fresh || root.is_dir()), "Expected a local vault directory");
         let stage = tempfile::tempdir_in(out)?;
         private_dir(&stage.path().join("new"))?;
-        Ok(Self { root, stage, fresh, dirs: HashSet::new(), changes: Vec::new() })
+        Ok(Self {
+            root,
+            stage,
+            fresh,
+            used: HashSet::new(),
+            dirs: HashSet::new(),
+            changes: Vec::new(),
+        })
     }
-    fn stage(&mut self, relative: &str, id: Option<&str>, body: String) -> Result<()> {
+    fn session_path(
+        &mut self,
+        prefix: &str,
+        short: &str,
+        id: &str,
+        name: &str,
+        body: &str,
+    ) -> Result<String> {
+        let mut path = format!("{prefix}__{short}__{name}.md");
+        // Older indexes can map several IDs to one filename. Preserve its on-disk owner
+        // even when a different session sorts first during the rebuild.
+        let allocated = self.used.contains(&path);
+        let mut old = if allocated { None } else { self.existing(&path)? };
+        if allocated
+            || old
+                .as_deref()
+                .and_then(owner)
+                .is_some_and(|other| other != id && other.starts_with(short))
+        {
+            path = format!("{prefix}__{id}__{name}.md");
+            ensure!(!self.used.contains(&path), "Duplicate vault path {path}");
+            old = self.existing(&path)?;
+        }
+        ensure!(
+            old.as_deref().is_none_or(|bytes| owner(bytes) == Some(id)),
+            "Refusing to overwrite an unrelated file at {}",
+            self.root.join(&path).display()
+        );
+        self.stage(&path, old, body)?;
+        self.used.insert(path.clone());
+        Ok(path)
+    }
+
+    fn existing(&mut self, relative: &str) -> Result<Option<Vec<u8>>> {
         let file = Path::new(relative);
         let path = self.root.join(file);
         let dir = file.parent().context("Missing vault directory")?;
@@ -221,17 +266,19 @@ impl Publication {
             );
             private_dir(&self.root.join(dir))?;
         }
-        let backup = if !self.fresh && path.try_exists()? {
-            ensure!(!path.is_symlink() && path.is_file(), "Invalid destination {}", path.display());
-            let old = fs::read(&path)?;
+        if self.fresh || !path.try_exists()? {
+            return Ok(None);
+        }
+        ensure!(!path.is_symlink() && path.is_file(), "Invalid destination {}", path.display());
+        Ok(Some(fs::read(path)?))
+    }
+
+    fn stage(&mut self, relative: &str, old: Option<Vec<u8>>, body: &str) -> Result<()> {
+        let file = Path::new(relative);
+        let backup = if let Some(old) = old {
             if old == body.as_bytes() {
                 return Ok(());
             }
-            let owned = match id {
-                Some(id) => generated(&old, id),
-                None => old.starts_with(b"# Prompt Vault Index"),
-            };
-            ensure!(owned, "Refusing to overwrite an unrelated file at {}", path.display());
             fs::write(self.stage.path().join(self.changes.len().to_string()), old)?;
             true
         } else {
@@ -245,7 +292,7 @@ impl Publication {
         }
         Ok(())
     }
-    fn publish(self, tx: rusqlite::Transaction) -> Result<()> {
+    fn publish(self, tx: rusqlite::Transaction) -> Result<HashSet<String>> {
         let new = self.stage.path().join("new");
         if self.fresh {
             fs::rename(&new, &self.root)?;
@@ -253,7 +300,7 @@ impl Publication {
                 fs::rename(&self.root, new)?;
                 return Err(e.into());
             }
-            return Ok(());
+            return Ok(self.used);
         }
         // Keep old bytes until both the last rename and the SQLite commit have succeeded.
         let mut applied = 0;
@@ -280,7 +327,7 @@ impl Publication {
             }
             return Err(cause);
         }
-        Ok(())
+        Ok(self.used)
     }
 }
 
@@ -299,7 +346,6 @@ pub(super) fn build(out: &Path, sessions: Sessions, started: Timestamp) -> Resul
     tx.execute_batch("DROP TABLE IF EXISTS prompts_fts; DROP TABLE IF EXISTS prompts; DROP TABLE IF EXISTS conversations;")?;
     tx.execute_batch(include_str!("schema.sql"))?;
     let mut docs = Vec::with_capacity(sessions.len());
-    let mut used = HashSet::with_capacity(sessions.len());
     let mut total = 0;
     {
         let mut conversation =
@@ -309,14 +355,18 @@ pub(super) fn build(out: &Path, sessions: Sessions, started: Timestamp) -> Resul
         )?;
         for (id, s) in sessions {
             total += s.prompts.len();
-            let (doc, body) = store(&mut conversation, &mut insert, &id, s, &mut used)?;
-            files.stage(&doc.path, Some(&id), body)?;
+            let doc = store(&mut conversation, &mut insert, &id, s, &mut files)?;
             docs.push(doc);
         }
     }
-    files.stage("_index.md", None, index(&mut docs, total, started)?)?;
+    let previous = files.existing("_index.md")?;
+    ensure!(
+        previous.as_deref().is_none_or(|v| v.starts_with(b"# Prompt Vault Index")),
+        "Refusing to overwrite an unrelated _index.md"
+    );
+    files.stage("_index.md", previous, &index(&mut docs, total, started)?)?;
     tx.execute("INSERT INTO prompts_fts(prompts_fts) VALUES('rebuild')", [])?;
-    files.publish(tx)?;
+    let used = files.publish(tx)?;
     let root = out.join("vault");
     for (file, id) in old {
         if !used.contains(&file)
@@ -326,7 +376,7 @@ pub(super) fn build(out: &Path, sessions: Sessions, started: Timestamp) -> Resul
             let path = root.join(file);
             if path.is_file()
                 && !path.ancestors().take_while(|p| *p != root).any(Path::is_symlink)
-                && generated(&fs::read(&path)?, &id)
+                && owner(&fs::read(&path)?) == Some(id.as_str())
             {
                 fs::remove_file(path)?;
             }
@@ -346,8 +396,8 @@ mod tests {
         let original = "---\nsession_id: a\nold";
         fs::write(root.join("a.md"), original).unwrap();
         let mut files = Publication::new(dir.path()).unwrap();
-        files.stage("a.md", Some("a"), "new".into()).unwrap();
-        files.stage("b.md", Some("b"), "new".into()).unwrap();
+        files.stage("a.md", Some(original.as_bytes().to_vec()), "new").unwrap();
+        files.stage("b.md", None, "new").unwrap();
         fs::create_dir(root.join("b.md")).unwrap();
         let mut db = Connection::open_in_memory().unwrap();
         assert!(files.publish(db.transaction().unwrap()).is_err());

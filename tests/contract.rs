@@ -457,3 +457,30 @@ fzf() { cat; }"#;
     );
     assert_eq!(out, "\"\\eq\": __promptvault_widget\nkeep\\tthis\\path");
 }
+
+#[test]
+fn legacy_path_stays_with_the_session_in_its_header() {
+    let v = Vault::new();
+    let later = r#"{"sessionId":"019f5a9e-b","display":"/align-stack review","timestamp":2}"#;
+    let earlier = r#"{"sessionId":"019f5a9e-a","display":"/align-stack review","timestamp":1}"#;
+    v.write("history.jsonl", later);
+    v.run(&["sync"]);
+    let short = "1970/01/1970-01-01__019f5a9e__align-stack-review.md";
+    let full = "1970/01/1970-01-01__019f5a9e-a__align-stack-review.md";
+    let original = fs::read(v.path("out/vault").join(short)).unwrap();
+    // The Python importer could index two sessions under the same short path.
+    v.db().execute("INSERT INTO conversations SELECT '019f5a9e-a', name, display_name, project, start_ts, end_ts, prompt_count, md_path, source FROM conversations",[]).unwrap();
+    v.write("history.jsonl", &format!("{earlier}\n{later}"));
+    for _ in 0..2 {
+        v.run(&["sync"]);
+        assert_eq!(
+            query(&v.db(), "SELECT session_id,md_path FROM conversations ORDER BY session_id"),
+            json!([["019f5a9e-a", full], ["019f5a9e-b", short]])
+        );
+        assert_eq!(fs::read(v.path("out/vault").join(short)).unwrap(), original);
+        let other = fs::read_to_string(v.path("out/vault").join(full)).unwrap();
+        assert!(other.contains("session_id: 019f5a9e-a\n"));
+        let index = fs::read_to_string(v.path("out/vault/_index.md")).unwrap();
+        assert!(index.contains(full) && index.contains(short));
+    }
+}
