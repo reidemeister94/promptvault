@@ -1,257 +1,248 @@
-# Usage Guide
+---
+type: guide
+description: Run PromptVault, filter agent history, export prompts and diagnose missing results.
+---
+
+# Using PromptVault
 
 ## Installation
 
-```bash
-cargo install --locked --path .   # from this checkout
-# Or build and install a native wheel
-uv tool install .
-```
+Choose one method. Each installs `promptvault`, `pv`, `promptvault-sync` and `pv-sync` together.
 
-The Rust executable includes SQLite and FTS5. A source build needs Rust and a C compiler.
-Released wheels use the existing `promptvault-py` distribution name. Keep the four executables in the same directory.
-When switching installers, check `pv --version` and `promptvault --version` to detect older commands on your PATH.
+| Source | Install | Update |
+| --- | --- | --- |
+| PyPI with uv | `uv tool install promptvault-py` | `uv tool upgrade promptvault-py` |
+| PyPI with pipx | `pipx install promptvault-py` | `pipx upgrade promptvault-py` |
+| Local checkout with Cargo | `cargo install --locked --path .` | Repeat after pulling changes |
+| Local checkout with uv | `uv tool install .` | `uv tool install --reinstall .` |
 
-Optional tools:
-- [fzf](https://github.com/junegunn/fzf) (0.63+ recommended for the full interface) for interactive search:
-  ```bash
-  brew install fzf    # macOS
-  apt install fzf     # Debian/Ubuntu
-  ```
-- [bat](https://github.com/sharkdp/bat) for syntax-highlighted Markdown inside the preview pane.
+Wheels are prebuilt packages for specific platforms. If no compatible wheel exists, a source build needs Rust and a C compiler.
+The Python package requires Python 3.10 or later for installation. The installed binaries run independently.
 
-Without `fzf`, every command falls back cleanly to plain text output.
+For an editable checkout, run `uv tool install --reinstall --editable .` from the repository after Rust changes.
+This also replaces old launchers that import `promptvault.search`.
+Check `pv --version` and `promptvault --version`. If they differ, check which installer owns each command on `PATH`.
 
----
+Install [fzf](https://github.com/junegunn/fzf) for interactive browsing and [bat](https://github.com/sharkdp/bat) for styled previews.
+On macOS, run `brew install fzf bat`. On Debian or Ubuntu, run `apt install fzf`.
+Use fzf 0.63 or newer for the full set of controls.
 
 ## Commands
 
-### `pv` / `pv search [QUERY]`
-
-Browse all conversations or run an FTS5 full-text search.
-
-```bash
-pv                             # interactive browse (or 15 recent in plain mode)
-pv --no-fzf                    # plain text output (15 recent conversations)
-pv search "database migration" # interactive search pre-filled with a query
-pv search "pytest" -n 50 --no-fzf
+```sh
+pv-sync
+pv
+pv search "database migration" --no-fzf -n 10
+pv recent 5
+pv list --date 2026-03-25 --project myapp
+pv list --source codex --date-range week --tag bookmarked -n 10 --no-fzf
+pv --no-fzf stats
 ```
 
-### `pv recent [N]`
+| Command | With fzf in a terminal | Plain output |
+| --- | --- | --- |
+| `pv` | Browse conversations, newest first | Last 15 prompts |
+| `pv search [QUERY]` | Start a live search | Matching prompts ranked by relevance. Supply a query. |
+| `pv recent [N]` | Latest N conversations | Latest N prompts. N defaults to 10. |
+| `pv list` | Browse filtered conversations | Print titles, times, counts and project names |
+| `pv stats` | Choose a project to browse its conversations | Counts, dates and top projects |
 
-Browse the last `N` conversations in fzf. Plain output lists the last `N` prompts. The default is `10`.
+Use `--no-fzf` for plain output. Redirecting stdout or running without fzf also selects plain output.
+`pv sync`, `pv-sync` and `promptvault-sync` perform the same rebuild.
 
-```bash
-pv recent        # last 10
-pv recent 50     # last 50
-pv recent --no-fzf
+### Search and filters
+
+The SQLite full-text index searches prompt text. A final prefix such as `pytes` matches `pytest`.
+A hyphen separates words. `/best-pr` and `best-pr` produce the same search.
+PromptVault treats query punctuation as input text or separators and removes FTS operators.
+It expands `test`, `fix`, `add`, `refactor` and `deploy` with synonyms.
+For example, `fix` can also find `debug`.
+
+Search first requires all term groups. If nothing matches, it retries with any word as a prefix.
+Prompt results use SQLite's BM25 relevance ranking. Matching conversations appear by start time, newest first.
+Plain search returns 20 results by default. Change this with `-n` or `--limit`.
+Interactive search limits matching conversations and individual prompt results to 500.
+
+Use these options with `pv list`. You can combine them.
+
+| Option | Selection |
+| --- | --- |
+| `--date YYYY-MM-DD` | Conversation start date in UTC. Takes precedence over `--date-range`. |
+| `--date-range today` | Since midnight UTC |
+| `--date-range week` or `month` | Since midnight UTC 7 or 30 days ago |
+| `--project NAME` | Partial match on the project path |
+| `--source SOURCE` | `claude-code`, `codex` or `antigravity` |
+| `--tag bookmarked` | Conversations you marked with a star |
+| `-n N` or `--limit N` | At most N conversations. The default has no limit. |
+
+### Export
+
+```sh
+pv export --query docker
+pv export --query migration --format json --output migrations.json
+pv export --query pytest --format csv --output tests.csv
 ```
 
-### `pv list`
+Export writes up to 1,000 prompts to stdout or replaces the file given by `--output`.
+Markdown (`md`) is the default. JSON and CSV include `prompt`, `timestamp`, `project`, `conversation` and `md_path`.
+If there are no matches, JSON returns `[]`. Markdown and CSV print a message.
 
-List conversations with optional filters.
+## Interactive controls
 
-```bash
-pv list
-pv list --date 2026-03-25
-pv list --project myapp
-pv list --date 2026-03-25 --project myapp -n 10 --no-fzf
-```
-
-### `pv stats`
-
-Show vault statistics (conversations, prompts, projects, date range, and top projects). In interactive mode with `fzf`, launches a project drill-down view. Run `pv --no-fzf stats` for a static summary.
-
-### `pv export`
-
-Batch export prompts matching an FTS5 query (up to 1,000 results) in Markdown, JSON, or CSV format.
-
-```bash
-pv export --query "docker" --format md
-pv export --query "migration" --format json --output migrations.json
-pv export --query "pytest" --format csv --output tests.csv
-```
-
-### `pv shell-init`
-
-Print an eval-able shell widget snippet for `zsh` or `bash`.
-
-```bash
-eval "$(pv shell-init zsh)"
-eval "$(pv shell-init bash)"
-```
-
-Press `Alt-P` (override with `PROMPTVAULT_WIDGET_KEY`) to fuzzy-find a previous prompt and insert it directly into your command line.
-
-### `pv-sync` or `pv sync`
-
-Rebuild the Markdown vault and SQLite index from all detected histories. The search commands check freshness before opening the default index.
-An explicit `--db` or `PROMPTVAULT_DB` pointing elsewhere opens that database without rebuilding it.
-`PROMPTVAULT_OUTPUT` sets the default directory for both the index and the vault.
-
-The sync lock serializes writers. Readers can finish an existing SQLite snapshot during a rebuild.
-PromptVault stages modified Markdown files and restores earlier versions if a rename or database commit fails.
-An abrupt process or machine shutdown can interrupt these file operations. Run `pv-sync` again to reconcile the vault.
-Keep personal notes separate from generated files. Sync can replace generated documents and remove obsolete indexed Markdown files.
-Unrelated notes and Obsidian configuration stay in place.
-
----
-
-## Supported Agent Sources
-
-`pv-sync` merges all detected tools into one vault and tags every conversation with its `source`:
-
-| Source | Badge | Default location | Notes |
-|--------|-------|------------------|-------|
-| Claude Code | `cc` | `~/.claude/history.jsonl` | Also reads `~/.claude/projects/*/sessions-index.json` for titles and retains referenced paste-cache files under `PROMPTVAULT_OUTPUT/pastes/`. |
-| Codex | `cx` | `~/.codex/` | Auto-detected. Reads `sessions/**/rollout-*.jsonl` plus `thread_history_*.sqlite`, `state_*.sqlite`, `session_index.jsonl`, and `history.jsonl` fallback so pruned rollouts stay indexed. Subagent rollouts are skipped. |
-| Antigravity | `ag` | `~/.gemini/antigravity` and `~/.gemini/antigravity-cli` | Auto-detected. Reads user prompts from `conversations/*.db` with titles and workspaces from `conversation_summaries.db`. |
-
-Built-in CLI slash commands (such as `/clear`, `/compact`, `/help`) and bare custom commands are filtered out during sync, while `/skill <args>` prompts with arguments are kept.
-
----
-
-## Interactive Controls (fzf)
-
-### Navigation & Actions
+Start with `pv` or `pv search "docker"`. Filters stay active as you type or switch views.
+The recent and list browsers use fzf to narrow the rows already selected.
 
 | Key | Action |
-|-----|--------|
-| `Up` / `Down` | Navigate results |
-| `Shift-Up` / `Shift-Down` | Scroll preview pane |
-| `Enter` | Open in `$EDITOR` at the matched line (returns to fzf) |
-| `Ctrl-O` | Open in `$EDITOR` at the matched line (exits fzf) |
-| `Ctrl-Y` | Copy conversations or selected prompts |
-| `Ctrl-E` | Export conversations or selected prompts |
-| `Ctrl-X` | Exclude item from current results (`fzf >= 0.60`) |
-| `Ctrl-/` | Toggle preview pane |
-| `Tab` / `Shift-Tab` | Multi-select |
+| --- | --- |
+| `Up`, `Down` | Move between results |
+| `Ctrl-T` | Toggle conversations and individual prompts in live search |
+| `Ctrl-P` | Cycle through projects |
+| `Ctrl-D` | Cycle through all dates, today, week and month |
+| `Ctrl-S` | Cycle through all sources, Claude Code, Codex and Antigravity |
+| `Ctrl-B`, `Ctrl-G` | Toggle the current bookmark or show only bookmarks |
+| `Ctrl-/` | Show or hide the preview |
+| `Shift-Up`, `Shift-Down` | Scroll the preview |
+| `Enter` | Open the file in `EDITOR`, then return to fzf |
+| `Ctrl-O` | Open the file and exit fzf on Unix |
+| `Tab`, `Shift-Tab` | Toggle selection without moving the cursor |
+| `Ctrl-Y`, `Ctrl-E` | Copy or export the selection |
+| `Ctrl-X` | Exclude a row from the current results |
 | `Esc` | Quit |
 
-### Views & Filters
+### Preview and editor
 
-| Key | Action |
-|-----|--------|
-| `Ctrl-T` | Toggle between conversation view (`conv> `) and prompt view (`prompt> `) |
-| `Ctrl-P` | Cycle project filter |
-| `Ctrl-D` | Cycle date range (`all` / `today` / `week` / `month`) |
-| `Ctrl-S` | Cycle source filter (`all` / `cc` / `cx` / `ag`) |
-| `Ctrl-B` | Toggle bookmark (`★`) on the selected conversation |
-| `Ctrl-G` | Show only bookmarked conversations |
+The preview hides YAML metadata and shows the title, project, duration and prompt count.
+For example, `2 matches (#1, #3)` identifies two matching prompts.
+The preview scrolls to the strongest match. In prompt mode it stays on the selected prompt.
+You can select text with the mouse. Without bat, the preview still highlights matches.
 
-### Search
+| Editor | Open behavior |
+| --- | --- |
+| `less` (default), `vi`, `vim`, `nvim` | Jump to the matching line and highlight search terms |
+| `nano`, `emacs`, `micro` | Jump to the line |
+| `code`, `cursor`, `subl` | Open the file with a line number using `-g` |
+| Other editors | Open the file |
 
-Type to search in real time. Queries run against SQLite FTS5 with BM25 relevance ranking and prefix matching (`pytes` matches `pytest`). Hyphens and FTS5 operators (`-`, `/`, `"`, `+`, `*`, `(`, `)`, `^`, `~`, `:`) are sanitized automatically so queries like `best-pr` or `/review` work without syntax errors.
+### Copy and save
 
-### Preview & Open-at-Match
+Conversation mode copies or saves complete Markdown files. Prompt mode uses full text, including line breaks.
+`Ctrl-Y` requires `pbcopy` on macOS, `wl-copy` on Wayland, `xclip` or `xsel` on X11, or `clip` on Windows.
+Without a supported tool, the copy shortcut is unavailable.
 
-The bottom pane shows a live preview of the selected conversation:
-- Strips YAML frontmatter and renders Markdown with `bat` when installed (plain ANSI fallback otherwise).
-- Highlights query matches and shows a match summary on the header line (for example, `2 matches (#1, #3)`).
-- Auto-scrolls directly to the best matching line (`fzf >= 0.46`, inline scroll fallback on older versions). In prompt view (`Ctrl-T`), locks to the exact selected prompt.
-- Pressing `Enter` or `Ctrl-O` opens the Markdown file directly at the matched line in:
-  - `less` (jumps to line and highlights the match pattern)
-  - `vim` / `nvim` (jumps to line with `hlsearch`)
-  - `nano`, `emacs`, `micro` (jumps to line)
-  - `code`, `cursor`, `subl` (`-g file:line`)
-- Mouse text selection works directly in the preview pane.
+`Ctrl-E` opens a save dialog with `osascript` on macOS or `zenity` when available.
+On macOS the saved file appears in Finder. Canceling the dialog leaves files unchanged.
+Without a dialog, export writes `~/Desktop/promptvault-export.md` and can replace a previous export.
 
-### Bookmarks
+### fzf versions
 
-Filters stay active when you type, switch views or toggle bookmarks. Press `Ctrl-B` to bookmark (`★`) any conversation and `Ctrl-G` to filter to bookmarked conversations only. Bookmarks are stored in `tags.db` alongside `prompts.db` and survive every `pv-sync` rebuild.
+| Minimum version | Feature |
+| --- | --- |
+| 0.33 | History scoring |
+| 0.38 | `Ctrl-O` on Unix |
+| 0.46 | View and filter controls, bookmarks and native preview scrolling on Unix |
+| 0.53 | tmux popup and line highlight |
+| 0.54 | Placeholder text |
+| 0.58 | Separate input and preview borders |
+| 0.60 | `Ctrl-X` |
+| 0.62 | Catppuccin Mocha colors |
+| 0.63 | Footer shortcuts |
 
-### Copy & Export
+Windows and older versions use inline scrolling. Run `fzf --version` to check your installation.
 
-Use `Tab` to select multiple results. Prompt mode uses the complete prompt text, including line breaks.
-- `Ctrl-Y` copies the selected conversation Markdown files to the clipboard.
-- `Ctrl-E` exports the selected conversation Markdown files. On macOS, it opens a native "Save As" dialog and reveals the file in Finder. On Linux, it uses `zenity` when available or falls back to `~/Desktop/promptvault-export.md`.
+## Shell history widget
 
----
+Add the line for your shell to its startup file.
 
-## fzf Version Compatibility
-
-`promptvault` enables features based on the installed `fzf` version:
-
-| Feature | Min fzf version |
-|---------|----------------|
-| Basic interactive browse & preview | any |
-| `Ctrl-O` open and exit on Unix | 0.38+ |
-| Mode toggle, project/date/source/bookmark filters, preview match scroll | 0.46+ |
-| tmux popup and line highlight | 0.53+ |
-| Ghost placeholder text | 0.54+ |
-| Rounded input and preview section borders | 0.58+ |
-| `Ctrl-X` exclude item | 0.60+ |
-| 24-bit Catppuccin Mocha palette | 0.62+ |
-| Footer keybinding hints | 0.63+ |
-
----
-
-## Clipboard Support
-
-`Ctrl-Y` auto-detects the platform clipboard tool:
-
-| Platform | Tool |
-|----------|------|
-| macOS | `pbcopy` |
-| Linux (Wayland) | `wl-copy` |
-| Linux (X11) | `xclip` or `xsel` |
-
-If no clipboard tool is found, the `Ctrl-Y` binding is omitted.
-
----
-
-## Markdown Vault
-
-`pv-sync` writes an Obsidian-compatible vault:
-
-```text
-~/.claude/prompt-library/vault/
-├── _index.md
-└── 2026/
-    └── 03/
-        ├── 2026-03-25__c792e74f__refactor-user-auth.md
-        └── ...
+```sh
+eval "$(pv shell-init zsh)"   # ~/.zshrc
+eval "$(pv shell-init bash)"  # ~/.bashrc
 ```
 
-Each file includes YAML frontmatter (`session_id`, `project`, `started`, `ended`, `prompt_count`, `source`, `tags`) followed by timestamped prompt sections. Open the `vault/` directory directly in Obsidian.
+Press `Alt-P` to search up to 200 recent prompts and insert one into the command line.
+Review it before pressing Enter. Set `PROMPTVAULT_WIDGET_KEY` before loading the widget to change the shortcut.
 
----
+## Optional Claude Code capture
 
-## Real-Time Capture (Claude Code)
-
-Capture Claude Code prompts the moment you submit them by adding a `UserPromptSubmit` hook to `~/.claude/hooks.json`:
+Merge this entry into `~/.claude/settings.json`. Keep your existing hooks.
+Claude Code documents other scopes in its [hooks reference](https://code.claude.com/docs/en/hooks).
 
 ```json
 {
   "hooks": {
-    "UserPromptSubmit": [{
-      "hooks": [{
-        "type": "command",
-        "command": "pv hook",
-        "timeout": 5000
-      }]
-    }]
+    "UserPromptSubmit": [
+      {
+        "hooks": [
+          { "type": "command", "command": "pv hook" }
+        ]
+      }
+    ]
   }
 }
 ```
 
-The hook always exits successfully without output. It appends events to `~/.claude/prompt-library/capture.jsonl`.
+The hook reads one JSON event from stdin. It appends the prompt, session ID, working directory and timestamp to `capture.jsonl`.
+It exits silently even if the write fails. Check the file after submitting a prompt.
+Existing configurations using `promptvault/hook.py` forward to the installed native command.
+Capture is a separate log. Sync reads the agent histories and does not import this log.
 
----
+## Storage and recovery
 
-## Environment Variables
+The output directory defaults to `~/.claude/prompt-library`. Open its `vault/` folder in Obsidian.
+Start with `vault/_index.md`. Each `vault/YYYY/MM/` file contains YAML metadata and numbered prompt sections.
+The metadata includes `session_id`, `project`, `started`, `ended`, `prompt_count`, `source` and `tags`.
+
+| Source | What sync reads |
+| --- | --- |
+| Claude Code (`cc`) | `history.jsonl`, project session summaries, inline pastes and referenced paste files |
+| Codex (`cx`) | Session rollouts, then SQLite threads, then history entries for sessions still missing |
+| Antigravity (`ag`) | Desktop and CLI conversation databases, workspace paths and available titles |
+
+Sync removes consecutive duplicate prompts after sorting by time.
+It filters built-in commands and bare custom commands. It keeps `/skill explain this change`.
+Sessions containing only commands stay in the vault but disappear from the normal conversation list.
+
+Sync rebuilds `prompts.db` from available sources. Back up important exports, `tags.db` and `pastes/`.
+A paste survives cache cleanup only if a previous sync archived it.
+Edits inside generated files can disappear. Keep personal notes in separate files.
+Unrelated notes and Obsidian settings stay in place.
+
+If multiple sessions share an old filename, sync checks the session ID in the file header.
+It keeps that file with its original session and gives the others unique paths.
+
+One sync writes at a time. Existing SQLite readers can finish their queries.
+Sync stages changed Markdown files and restores earlier versions if a rename or database commit fails.
+After an abrupt shutdown, run `pv-sync` again to reconcile the files and index.
+
+### Missing results
+
+- Run `pv-sync` to see input errors and warnings. An unreadable Antigravity database can leave a conversation out.
+- Check `pv list --source codex --no-fzf`. Codex skips subagent rollouts and uses surviving SQLite history for pruned sessions.
+- Check `PROMPTVAULT_OUTPUT` and `PROMPTVAULT_DB`. Search refreshes the default index when source files change.
+- Force a sync after changing a source path, restoring a paste or editing a Claude session title.
+- If the command reports a conflicting file, preserve that file elsewhere before retrying.
+
+## Configuration
+
+Set these variables in the shell that runs PromptVault. The capture log has its own path.
+`--db PATH` takes precedence over `PROMPTVAULT_DB`. An alternate index opens without an automatic rebuild.
+When browsing a separate database, set `PROMPTVAULT_VAULT` to its matching Markdown folder.
+Explicit sync always writes `prompts.db` and `vault/` under `PROMPTVAULT_OUTPUT`.
 
 | Variable | Default | Purpose |
-|----------|---------|---------|
-| `PROMPTVAULT_HISTORY` | `~/.claude/history.jsonl` | Claude Code input history |
-| `PROMPTVAULT_OUTPUT` | `~/.claude/prompt-library` | Output root (`prompts.db`, `tags.db`, `vault/`, `pastes/`) |
-| `PROMPTVAULT_DB` | `~/.claude/prompt-library/prompts.db` | SQLite database path |
-| `PROMPTVAULT_VAULT` | `~/.claude/prompt-library/vault` | Markdown vault directory |
-| `PROMPTVAULT_PROJECTS` | `~/.claude/projects` | Claude Code session summaries |
-| `PROMPTVAULT_PASTE_CACHE` | `~/.claude/paste-cache` | Claude Code paste cache directory |
-| `PROMPTVAULT_CAPTURE_LOG` | `~/.claude/prompt-library/capture.jsonl` | Hook capture log |
-| `PROMPTVAULT_CODEX_HOME` | `~/.codex` | Codex home (`state_*.sqlite`, `thread_history_*.sqlite`, `history.jsonl`) |
-| `PROMPTVAULT_CODEX_SESSIONS` | `~/.codex/sessions` | Codex rollout sessions directory |
-| `PROMPTVAULT_ANTIGRAVITY` | `~/.gemini/antigravity` + `~/.gemini/antigravity-cli` | Antigravity roots (`os.pathsep`-separated) |
-| `PROMPTVAULT_WIDGET_KEY` | `\ep` | Shell widget keybinding (`Alt-P`) |
-| `EDITOR` | `less` | Editor or pager used by `Enter` / `Ctrl-O` |
+| --- | --- | --- |
+| `PROMPTVAULT_HISTORY` | `~/.claude/history.jsonl` | Claude Code history |
+| `PROMPTVAULT_PROJECTS` | `~/.claude/projects` | Claude session titles |
+| `PROMPTVAULT_PASTE_CACHE` | `~/.claude/paste-cache` | Original Claude paste files |
+| `PROMPTVAULT_OUTPUT` | `~/.claude/prompt-library` | Generated index, Markdown, retained pastes and search history |
+| `PROMPTVAULT_DB` | `prompts.db` under the output directory | Search index |
+| `PROMPTVAULT_VAULT` | `vault/` under the output directory | Preview and editor files |
+| `PROMPTVAULT_CAPTURE_LOG` | `~/.claude/prompt-library/capture.jsonl` | Independent capture log |
+| `PROMPTVAULT_CODEX_SESSIONS` | `~/.codex/sessions` | Codex rollout directory |
+| `PROMPTVAULT_CODEX_HOME` | `~/.codex` by default | Codex SQLite, titles and fallback history |
+| `PROMPTVAULT_ANTIGRAVITY` | `~/.gemini/antigravity` and `~/.gemini/antigravity-cli` | Roots separated by `:` on Unix or `;` on Windows |
+| `PROMPTVAULT_WIDGET_KEY` | `\ep` | Shell shortcut for Alt-P |
+| `EDITOR` | `less` | Editor or pager |
+
+If the rollout directory ends in `sessions`, its parent supplies the default Codex home.
+For other directory names, set `PROMPTVAULT_CODEX_HOME` explicitly to enable the additional sources.
+See the [local index reference](data-model.md) for table relationships and time units.

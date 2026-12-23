@@ -3,52 +3,41 @@ paths:
   - "src/**"
 ---
 
-# Data model & storage
+# Storage and search
 
-## Sources (all merged into one vault + DB)
+Keep the schema compatible with the [local index](../../docs/data-model.md).
+The [usage guide](../../docs/usage.md#configuration) owns path defaults.
+Use the session ID as the key across tools. Keep the source in SQLite, Markdown and the fzf badge.
+The default source is `claude-code`.
 
-- **Claude Code** — `~/.claude/history.jsonl` (flat prompt log, ms timestamps). `source='claude-code'`. Sync retains referenced paste-cache text under `PROMPTVAULT_OUTPUT/pastes/` for future rebuilds.
-- **Codex** — `~/.codex` (auto-detected if present). Rollouts (`sessions/**/rollout-*.jsonl`) accept both legacy `event_msg`/`user_message` and current `event_msg`/`item_completed` (`item.type == 'UserMessage'`); subagent rollouts (`parent_thread_id` or dict `source`) are skipped. Because Codex prunes old rollouts, sync merges `thread_history_*.sqlite` (`thread_items WHERE item_type = 'userMessage'`, opened `mode=ro`) joined with `state_*.sqlite` (`threads` for `cwd`, `name` title, and subagent filter `source LIKE '{%'`), plus `session_index.jsonl` titles and `history.jsonl` fallback for older sessions absent from SQLite. `source='codex'`.
-- **Antigravity** — roots `~/.gemini/antigravity` (desktop app) and `~/.gemini/antigravity-cli` (`agy`), same layout. One SQLite per conversation, `conversations/<uuid>.db`; table `steps`, user prompt = `step_type=14`, `step_payload` = undocumented protobuf (decoded by prost). Text = field 19.2; older steps lack it, so join the 19.3 parts (1 = text, 2.27.1.1 = skill name → `/name`). Timestamp = 5.1 (seconds + nanos). Project = first `workspace_uris` entry and display name = `title` (desktop only; CLI leaves it empty) in `conversation_summaries.db`. Opened `mode=ro` (not `immutable`): recent steps live in the WAL. For manual diagnosis if the protobuf breaks, inspect `brain/<id>/.system_generated/logs/transcript_full.jsonl` `USER_INPUT` records. Subagent conversations have no type-14 steps, so they drop out. An unreadable DB is skipped with a stderr warning. `source='antigravity'`.
+## Import precedence
 
-Session IDs are disjoint UUIDs across tools → `main()` merges the session maps by `session_id`; `source` is the discriminator (a column + a markdown tag + an fzf badge/filter), never a namespace prefix.
+- Claude Code stores millisecond timestamps in `history.jsonl`. Read summaries from `projects/*/sessions-index.json`.
+  Prefer inline paste text, then the retained copy, then the cache. Archive cache hits under `pastes/`.
+  Preserve unresolved markers. An archive write failure must stop publication.
+- Codex stores rollouts under `sessions/**/rollout-*.jsonl`. Read `event_msg` records with `user_message` or completed `UserMessage` items.
+  Skip subagent rollouts identified by `parent_thread_id` or an object in `source`.
+  Use the highest numeric `thread_history_*.sqlite` for missing sessions. Select `userMessage` rows from `thread_items`.
+  Use `threads` in the newest `state_*.sqlite` for the working directory, title and subagent filter.
+  A source starting with `{` identifies a subagent there. Use `session_index.jsonl` for missing titles and `history.jsonl` for remaining sessions.
+- Antigravity desktop and CLI store one `conversations/<id>.db` per conversation.
+  Read `steps` with `step_type = 14` in index order. Skip unreadable databases with a warning.
+  Decode protobuf field `19.2` as full text. Otherwise concatenate parts in `19.3`.
+  Part field `1` holds text and `2.27.1.1` holds the skill name. Field `5.1` holds seconds and nanoseconds.
+  Use the first workspace URI and available title from `conversation_summaries.db`.
+  For format diagnosis, compare `USER_INPUT` in `brain/<id>/.system_generated/logs/transcript_full.jsonl`.
 
-## prompts.db (rebuilt on every sync)
+## Rebuild and search
 
-```
-conversations(session_id PK, name, display_name, project, start_ts, end_ts, prompt_count, md_path, source)
-prompts(id PK, session_id FK, prompt_text, timestamp, project, seq)
-prompts_fts USING fts5(prompt_text, content=prompts)  -- BM25 ranking
-```
+Open agent databases read-only with write-ahead log visibility. Recent committed prompts can still be in the WAL.
+Keep the output database in place during the transaction because another process can hold it open.
+The sync lock records the scan start after success. A later source write must trigger a new sync.
 
-The source defaults to `claude-code`. Keep the existing schema and use read-only connections for sources.
-Sync holds a file lock and rebuilds the index in a transaction. The lock modification time records the scan start.
-Only previously indexed Markdown with matching session metadata can be pruned.
+Reserve a short filename for the session in its Markdown header, regardless of iteration order.
+Use the full ID for collisions. Keep SQLite, index links and files on the same path.
+Stage Markdown before publication. Preserve unrelated notes and only prune previously indexed files with matching session metadata.
+Keep `tags.db` and `pastes/` independent of rebuilds.
 
-## tags.db (separate DB — survives sync rebuilds)
-
-```
-tags(session_id TEXT, tag TEXT, created_ts INTEGER, PRIMARY KEY(session_id, tag))
-```
-
-## FTS5 gotcha
-
-Hyphens separate tokens. Strip FTS operators, quote literals and expand synonyms in explicit AND groups.
-Only the final token gets a prefix wildcard. Retry multiword queries with OR if the first query returns no rows.
-
-## Env vars
-
-| Variable | Default |
-|----------|---------|
-| `PROMPTVAULT_HISTORY` | `~/.claude/history.jsonl` |
-| `PROMPTVAULT_OUTPUT` | `~/.claude/prompt-library` |
-| `PROMPTVAULT_DB` | `~/.claude/prompt-library/prompts.db` |
-| `PROMPTVAULT_VAULT` | `~/.claude/prompt-library/vault` |
-| `PROMPTVAULT_PROJECTS` | `~/.claude/projects` |
-| `PROMPTVAULT_PASTE_CACHE` | `~/.claude/paste-cache` |
-| `PROMPTVAULT_CODEX_HOME` | `~/.codex` (defaults to `PROMPTVAULT_CODEX_SESSIONS`'s parent only when named `sessions`) |
-| `PROMPTVAULT_CODEX_SESSIONS` | `~/.codex/sessions` |
-| `PROMPTVAULT_ANTIGRAVITY` | `~/.gemini/antigravity` + `~/.gemini/antigravity-cli` (`os.pathsep`-separated) |
-
-The search database and vault default to `prompts.db` and `vault` under `PROMPTVAULT_OUTPUT`.
-The capture log has a separate override. Tests isolate all defaults in temporary directories.
+Separate hyphenated words, remove operator characters and quote literal tokens.
+Use explicit AND between synonym groups. Apply the prefix wildcard to the last group.
+Retry multiword searches with OR and prefixes only when the first query returns no rows.

@@ -46,6 +46,6 @@ body:
     id: version
     attributes:
       label: promptvault version
-      placeholder: "e.g., 0.0.11 (run: pv --version)"
+      placeholder: "Paste the output of pv --version"
     validations:
       required: false

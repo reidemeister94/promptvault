@@ -6,19 +6,29 @@ paths:
   - "shell/**"
 ---
 
-# fzf interface
+# Terminal interface
 
-The binding and version tables in [the usage guide](../../docs/usage.md) describe the public controls.
-Always run `make visual` after a UI or search change.
+The [usage guide](../../docs/usage.md#interactive-controls) owns shortcuts and fzf version requirements.
+Run [visual checks](testing.md) whenever the interface or search behavior changes.
 
-- Each tab-separated row contains the relative Markdown path, visible text and session ID.
-  Prompt rows append the sequence number. Copy and export look up the original text by session and sequence.
-- Only the second field is visible. Keep short badges for Claude Code (cc), Codex (cx) and Antigravity (ag).
-  Use the Catppuccin Mocha palette and keep each footer line under 66 columns.
-- Reloads read mode and filters from FZF_PROMPT. Keep the prompt markers stable across keystrokes and bookmark toggles.
-  Pass executable and vault paths through environment variables. Leave placeholder quoting to fzf.
-- The preview pins three header lines and hides YAML. It scores distinct query terms per prompt and per line.
-  A selected sequence takes precedence. The editor uses the raw Markdown line number.
-- On older versions use inline scrolling. Native scrolling uses the focus and result events.
-  The disabled matcher makes fzf raw mode ineffective for live search.
-- The shell widget inserts a selected prompt with Alt-P. PROMPTVAULT_WIDGET_KEY overrides the shortcut.
+## Result rows
+
+Separate fields with tabs. Keep the relative Markdown path, visible text and session ID in that order.
+Append the prompt sequence in prompt mode. Show only the second field.
+Copy and export must retrieve full text by session and sequence because the visible text can be truncated.
+
+Use compact source badges (`cc`, `cx`, `ag`) and the Catppuccin Mocha palette.
+Keep each footer line under 66 columns so it fits an 80-column terminal.
+
+## Reloads and preview
+
+Read mode and filters from `FZF_PROMPT`. Keep them stable when typing or toggling bookmarks.
+Pass executable and vault paths through environment variables. Leave placeholder quoting to fzf.
+Live search disables fzf matching, which makes the raw mode toggle ineffective.
+
+Pin three preview lines and hide YAML. Score distinct terms per prompt and line.
+A selected prompt sequence takes precedence over a stronger match elsewhere.
+Use raw Markdown line numbers in editors. Native scrolling uses focus and result events on Unix.
+Use inline scrolling on Windows and older fzf versions.
+
+The shell widget inserts a previous prompt with Alt-P. Honor `PROMPTVAULT_WIDGET_KEY` and preserve backslashes.

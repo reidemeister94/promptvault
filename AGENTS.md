@@ -1,7 +1,5 @@
 # promptvault
 
-## Principles to always follow
-
 Think critically from first principles; prize simplicity above all. Maximize efficiency, maintainability, and state-of-the-art quality while keeping every requested feature. Say everything in the fewest clear words — cutting useless words, never necessary information. These principles bind every line, claim, gate, skill, phase, and subagent in development-skills; any skipped gate, suppressed test, swallowed warning, or hidden failure is a violation, whatever the intent. On conflict, pick the application least surprising to a critical reader.
 
 0. **Don't pander · be critical.** Challenge assumptions, push back on bad ideas. No flattery openers. User confirmation validates the decision, not the analysis.
@@ -20,16 +18,16 @@ Think critically from first principles; prize simplicity above all. Maximize eff
 
 Always use the `development-skills` plugin for every task on this project (brainstorming, development, bug fixing, new feature, ...). If the plugin is not available on the user's system, notice it and tell the user to download it.
 
-PromptVault is a native Rust CLI with bundled SQLite FTS5. The PyPI distribution remains `promptvault-py`.
-Each conversation has one source (`claude-code`, `codex` or `antigravity`), a Markdown tag and a filterable fzf badge.
+PromptVault is a Rust CLI with bundled SQLite full-text search. Keep the PyPI distribution name `promptvault-py`.
 
-- `promptvault` and `pv` browse. `promptvault-sync`, `pv-sync` and `pv sync` rebuild. `pv hook` captures stdin.
-- Use `make check` and `make visual`. Tests use synthetic data only. Never read or write real agent histories.
-- Keep the SQLite and Markdown contracts compatible. Keep `tags.db` and archived pastes separate from the rebuilt index.
-- Docs: plans (HOW) → `docs/plans/`, chronicles (WHY) → `docs/chronicles/`, new records named `YYYY-MM-DD__<slug>.md` (older ones keep their `NNNN__` prefix), all gitignored (local-only); `docs/ATLAS.md` maps them.
+- `pv` and `promptvault` browse. `pv-sync`, `promptvault-sync` and `pv sync` rebuild. `pv hook` captures stdin separately.
+- Each session has a source in SQLite, a Markdown tag and an fzf badge. Keep these consistent.
+- Preserve the database and Markdown formats. Keep bookmarks and archived pastes separate from the rebuilt index.
+- Run `make check` and the required `make visual` checks. Tests must use synthetic histories only.
+- Keep plans, chronicles and `docs/ATLAS.md` local. Name records `YYYY-MM-DD__<slug>.md` without numbers.
 
-| Rule | Scope (`paths:`) | Topic |
-|------|------------------|-------|
-| `.agents/rules/database.md` | `src/**` | prompts.db + tags.db schema, FTS5 sanitization gotcha, env vars |
-| `.agents/rules/fzf-ui.md` | `src/**/*.rs` | fzf keybindings, Catppuccin palette, ANSI constants, shell widget |
-| `.agents/rules/testing.md` | `tests/**`, `src/**/*.rs` | Rust contract tests + fixtures + MANDATORY visual E2E after UI changes |
+| Scope | Rule |
+| --- | --- |
+| Rust sources | [Source formats, storage and search](.agents/rules/database.md) |
+| Terminal, preview, search and shell widgets | [fzf integration](.agents/rules/fzf-ui.md) |
+| Tests and Rust sources | [Fixtures and mandatory visual checks](.agents/rules/testing.md) |
