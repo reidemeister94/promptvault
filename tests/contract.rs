@@ -348,7 +348,7 @@ fn copies_full_selected_prompts_and_opens_editor_at_match() {
     success(output);
     assert_eq!(
         fs::read_to_string(v.path("result")).unwrap(),
-        "explain how docker networking works\n\ncan you show me a docker-compose example with two services?"
+        "can you show me a docker-compose example with two services?\n\nexplain how docker networking works"
     );
     let file = lines.split('\t').next().unwrap();
     success(
@@ -447,6 +447,28 @@ fn live_search_ranks_phrases_before_prefixes_nearby_and_scattered_terms() {
         let ids: Vec<_> = rows.lines().map(|line| line.split('\t').nth(2).unwrap()).collect();
         assert_eq!(ids, ["exact", "prefix", "near", "far"], "{mode}");
     }
+}
+
+#[test]
+fn newest_results_win_within_each_match_tier() {
+    let v = Vault::new();
+    v.write(
+        "history.jsonl",
+        r#"{"display":"ma quindi","timestamp":1,"sessionId":"old"}
+{"display":"ma quindi come funziona questo nuovo sistema di ricerca","timestamp":2,"sessionId":"new"}
+{"display":"quindi ma","timestamp":3,"sessionId":"reversed"}
+{"display":"ma quindi cosa succede se aggiungo altre parole","timestamp":4,"sessionId":"old"}"#,
+    );
+    v.run(&["sync"]);
+    let conversations = v.run(&["_fzf-lines", "ma quindi"]);
+    let prompts = v.run(&["_fzf-prompt-lines", "ma quindi"]);
+    let order = |rows: &str| {
+        rows.lines()
+            .map(|line| line.split('\t').skip(2).take(2).collect::<Vec<_>>().join("/"))
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(order(&conversations), ["new/1", "old/2", "reversed/1"]);
+    assert_eq!(order(&prompts), ["old/2", "new/1", "old/1", "reversed/1"]);
 }
 
 #[test]

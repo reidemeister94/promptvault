@@ -189,11 +189,11 @@ pub fn conversations(
             WHERE prompts_fts MATCH ?7
         ), best AS (
             SELECT *, row_number() OVER (
-                PARTITION BY session_id ORDER BY tier, score, timestamp DESC, seq
+                PARTITION BY session_id ORDER BY tier, timestamp DESC, score, seq
             ) AS position FROM scores
         )
         SELECT {columns}, b.seq FROM best b JOIN conversations c ON c.session_id=b.session_id
-        WHERE b.position=1 AND FILTERS ORDER BY b.tier, b.score, c.start_ts DESC, c.session_id LIMIT ?6")
+        WHERE b.position=1 AND FILTERS ORDER BY b.tier, c.start_ts DESC, b.score, c.session_id LIMIT ?6")
     };
     select(db, q, f, limit, &sql, |r| {
         Ok(Conversation {
@@ -225,7 +225,7 @@ pub fn hits(db: &Connection, q: &str, f: &Filters, limit: i64) -> Result<Vec<Hit
         format!(
             "SELECT {columns} FROM prompts_fts JOIN prompts p ON p.id=prompts_fts.rowid
             JOIN conversations c ON c.session_id=p.session_id WHERE prompts_fts MATCH ?7 AND FILTERS
-            ORDER BY {TIER}, prompts_fts.rank, p.timestamp DESC, p.id LIMIT ?6"
+            ORDER BY {TIER}, p.timestamp DESC, prompts_fts.rank, p.id LIMIT ?6"
         )
     };
     select(db, q, f, limit, &sql, |r| {

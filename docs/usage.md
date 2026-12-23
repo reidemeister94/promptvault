@@ -66,7 +66,8 @@ Both views rank results in this order for a query such as `ma quindi sia`.
 3. Nearby terms in any order, with up to six words between the outer terms.
 4. Other matches, including scattered terms and matches that need synonyms.
 
-Within each group, SQLite's BM25 score ranks prompts by relevance. Newer results win ties.
+Within each group, newer results come first. Conversations use their start time and prompts use their own timestamp.
+SQLite's BM25 score breaks ties when timestamps match.
 Each conversation uses its best prompt for ranking, preview and opening in an editor.
 Copy and export still include the whole conversation. Clear the query to return to chronological order.
 

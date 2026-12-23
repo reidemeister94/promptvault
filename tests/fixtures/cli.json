@@ -35,7 +35,7 @@
       "search",
       "docker"
     ],
-    "\n\u001b[1mFound 2 result(s) for 'docker':\u001b[0m\n\n  \u001b[36m2023-11-14 22:13\u001b[0m  \u001b[38;2;203;166;247mcc\u001b[0m  \u001b[1mexplain how docker networking works\u001b[0m\n  \u001b[2mDocker Networking and Compose Setup · project-alpha\u001b[0m\n\n  \u001b[36m2023-11-14 22:14\u001b[0m  \u001b[38;2;203;166;247mcc\u001b[0m  \u001b[1mcan you show me a docker-compose example with two services?\u001b[0m\n  \u001b[2mDocker Networking and Compose Setup · project-alpha\u001b[0m\n\n"
+    "\n\u001b[1mFound 2 result(s) for 'docker':\u001b[0m\n\n  \u001b[36m2023-11-14 22:14\u001b[0m  \u001b[38;2;203;166;247mcc\u001b[0m  \u001b[1mcan you show me a docker-compose example with two services?\u001b[0m\n  \u001b[2mDocker Networking and Compose Setup · project-alpha\u001b[0m\n\n  \u001b[36m2023-11-14 22:13\u001b[0m  \u001b[38;2;203;166;247mcc\u001b[0m  \u001b[1mexplain how docker networking works\u001b[0m\n  \u001b[2mDocker Networking and Compose Setup · project-alpha\u001b[0m\n\n"
   ],
   [
     [
@@ -49,7 +49,7 @@
       "search",
       "fix"
     ],
-    "\n\u001b[1mFound 2 result(s) for 'fix':\u001b[0m\n\n  \u001b[36m2023-11-21 20:54\u001b[0m  \u001b[38;2;203;166;247mcc\u001b[0m  \u001b[1mfix the superpowers plugin installation\u001b[0m\n  \u001b[2mFix the superpowers plugin installation · project-alpha\u001b[0m\n\n  \u001b[36m2023-11-24 04:27\u001b[0m  \u001b[38;2;203;166;247mcc\u001b[0m  \u001b[1mthat failed, can you fix the import error?\u001b[0m\n  \u001b[2mRun.py · project-delta\u001b[0m\n\n"
+    "\n\u001b[1mFound 2 result(s) for 'fix':\u001b[0m\n\n  \u001b[36m2023-11-24 04:27\u001b[0m  \u001b[38;2;203;166;247mcc\u001b[0m  \u001b[1mthat failed, can you fix the import error?\u001b[0m\n  \u001b[2mRun.py · project-delta\u001b[0m\n\n  \u001b[36m2023-11-21 20:54\u001b[0m  \u001b[38;2;203;166;247mcc\u001b[0m  \u001b[1mfix the superpowers plugin installation\u001b[0m\n  \u001b[2mFix the superpowers plugin installation · project-alpha\u001b[0m\n\n"
   ],
   [
     [
@@ -63,7 +63,7 @@
       "search",
       "docker unknown"
     ],
-    "\n\u001b[1mFound 2 result(s) for 'docker unknown':\u001b[0m\n\n  \u001b[36m2023-11-14 22:13\u001b[0m  \u001b[38;2;203;166;247mcc\u001b[0m  \u001b[1mexplain how docker networking works\u001b[0m\n  \u001b[2mDocker Networking and Compose Setup · project-alpha\u001b[0m\n\n  \u001b[36m2023-11-14 22:14\u001b[0m  \u001b[38;2;203;166;247mcc\u001b[0m  \u001b[1mcan you show me a docker-compose example with two services?\u001b[0m\n  \u001b[2mDocker Networking and Compose Setup · project-alpha\u001b[0m\n\n"
+    "\n\u001b[1mFound 2 result(s) for 'docker unknown':\u001b[0m\n\n  \u001b[36m2023-11-14 22:14\u001b[0m  \u001b[38;2;203;166;247mcc\u001b[0m  \u001b[1mcan you show me a docker-compose example with two services?\u001b[0m\n  \u001b[2mDocker Networking and Compose Setup · project-alpha\u001b[0m\n\n  \u001b[36m2023-11-14 22:13\u001b[0m  \u001b[38;2;203;166;247mcc\u001b[0m  \u001b[1mexplain how docker networking works\u001b[0m\n  \u001b[2mDocker Networking and Compose Setup · project-alpha\u001b[0m\n\n"
   ],
   [
     [
@@ -80,7 +80,7 @@
       "--format",
       "csv"
     ],
-    "prompt,timestamp,project,conversation,md_path\r\nexplain how docker networking works,1700000000000,/Users/test/project-alpha,Docker Networking and Compose Setup,2023/11/2023-11-14__sess-000__explain-how-docker-networking-works.md\r\ncan you show me a docker-compose example with two services?,1700000060000,/Users/test/project-alpha,Docker Networking and Compose Setup,2023/11/2023-11-14__sess-000__explain-how-docker-networking-works.md\r\n\n"
+    "prompt,timestamp,project,conversation,md_path\r\ncan you show me a docker-compose example with two services?,1700000060000,/Users/test/project-alpha,Docker Networking and Compose Setup,2023/11/2023-11-14__sess-000__explain-how-docker-networking-works.md\r\nexplain how docker networking works,1700000000000,/Users/test/project-alpha,Docker Networking and Compose Setup,2023/11/2023-11-14__sess-000__explain-how-docker-networking-works.md\r\n\n"
   ],
   [
     [
@@ -90,7 +90,7 @@
       "--format",
       "md"
     ],
-    "## 2023-11-14 22:13 — Docker Networking and Compose Setup\n\n**Project:** /Users/test/project-alpha\n\nexplain how docker networking works\n\n---\n\n## 2023-11-14 22:14 — Docker Networking and Compose Setup\n\n**Project:** /Users/test/project-alpha\n\ncan you show me a docker-compose example with two services?\n\n"
+    "## 2023-11-14 22:14 — Docker Networking and Compose Setup\n\n**Project:** /Users/test/project-alpha\n\ncan you show me a docker-compose example with two services?\n\n---\n\n## 2023-11-14 22:13 — Docker Networking and Compose Setup\n\n**Project:** /Users/test/project-alpha\n\nexplain how docker networking works\n\n"
   ],
   [
     [
@@ -113,7 +113,7 @@
       "_fzf-prompt-lines",
       "docker"
     ],
-    "2023/11/2023-11-14__sess-000__explain-how-docker-networking-works.md\t\u001b[2m11-14 22:13\u001b[0m  \u001b[38;2;203;166;247mcc\u001b[0m  \u001b[38;2;180;190;254mproject-alpha   \u001b[0m  explain how docker networking works\tsess-0001\t1\n2023/11/2023-11-14__sess-000__explain-how-docker-networking-works.md\t\u001b[2m11-14 22:14\u001b[0m  \u001b[38;2;203;166;247mcc\u001b[0m  \u001b[38;2;180;190;254mproject-alpha   \u001b[0m  can you show me a docker-compose example with two services?\tsess-0001\t2\n"
+    "2023/11/2023-11-14__sess-000__explain-how-docker-networking-works.md\t\u001b[2m11-14 22:14\u001b[0m  \u001b[38;2;203;166;247mcc\u001b[0m  \u001b[38;2;180;190;254mproject-alpha   \u001b[0m  can you show me a docker-compose example with two services?\tsess-0001\t2\n2023/11/2023-11-14__sess-000__explain-how-docker-networking-works.md\t\u001b[2m11-14 22:13\u001b[0m  \u001b[38;2;203;166;247mcc\u001b[0m  \u001b[38;2;180;190;254mproject-alpha   \u001b[0m  explain how docker networking works\tsess-0001\t1\n"
   ],
   [
     [
