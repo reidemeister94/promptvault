@@ -1,5 +1,13 @@
 ## [Unreleased]
 
+## [0.1.1] - 2026-12-23
+
+### Fixed
+
+- Rank complete phrases before prefixes, nearby terms and scattered matches
+- Show the newest conversations and prompts first within each match group
+- Open the best matching prompt in the preview and editor while preserving whole-conversation copy and export
+
 ## [0.1.0] - 2026-12-23
 
 ### Added
