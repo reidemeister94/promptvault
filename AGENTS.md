@@ -20,15 +20,16 @@ Think critically from first principles; prize simplicity above all. Maximize eff
 
 Always use the `development-skills` plugin for every task on this project (brainstorming, development, bug fixing, new feature, ...). If the plugin is not available on the user's system, notice it and tell the user to download it.
 
-promptvault-py (`pv`) — Python 3.10+ stdlib-only CLI that turns Claude Code (`~/.claude/history.jsonl`), Codex (`~/.codex/sessions/**/rollout-*.jsonl` + `thread_history_*.sqlite`/`state_*.sqlite` + `history.jsonl` fallback) and Antigravity (`~/.gemini/antigravity{,-cli}/conversations/*.db`, protobuf in SQLite) history, the last two auto-detected, into one searchable markdown vault + SQLite FTS5 DB, browsed with fzf. Each conversation carries a `source` (`claude-code`/`codex`/`antigravity`) — a DB column, a markdown tag, an fzf badge (`cc`/`cx`/`ag`), and a `ctrl-s` filter. Zero runtime deps.
+PromptVault is a native Rust CLI with bundled SQLite FTS5. The PyPI distribution remains `promptvault-py`.
+Each conversation has one source (`claude-code`, `codex` or `antigravity`), a Markdown tag and a filterable fzf badge.
 
-- Entry points: `promptvault`/`pv` → `promptvault.search:main`; `promptvault-sync`/`pv-sync` → `promptvault.sync:main`. Source: `promptvault/{sync,search,hook}.py`.
-- Test: `python -m pytest tests/ -v` (416 tests, synthetic data only — never touch real `~/.claude/`, `~/.codex/` or `~/.gemini/`). Lint/format: `ruff` (line-length=100).
+- `promptvault` and `pv` browse. `promptvault-sync`, `pv-sync` and `pv sync` rebuild. `pv hook` captures stdin.
+- Use `make check` and `make visual`. Tests use synthetic data only. Never read or write real agent histories.
+- Keep the SQLite and Markdown contracts compatible. Keep `tags.db` and archived pastes separate from the rebuilt index.
 - Docs: plans (HOW) → `docs/plans/`, chronicles (WHY) → `docs/chronicles/`, new records named `YYYY-MM-DD__<slug>.md` (older ones keep their `NNNN__` prefix), all gitignored (local-only); `docs/ATLAS.md` maps them.
-- Machine-specific python env path lives in gitignored `.claude/CLAUDE.md`.
 
 | Rule | Scope (`paths:`) | Topic |
 |------|------------------|-------|
-| `.agents/rules/database.md` | `promptvault/**` | prompts.db + tags.db schema, FTS5 sanitization gotcha, env vars |
-| `.agents/rules/fzf-ui.md` | `promptvault/search.py` | fzf keybindings, Catppuccin palette, ANSI constants, shell widget |
-| `.agents/rules/testing.md` | `tests/**`, `promptvault/search.py` | pytest + fixtures + MANDATORY visual E2E after UI changes |
+| `.agents/rules/database.md` | `src/**` | prompts.db + tags.db schema, FTS5 sanitization gotcha, env vars |
+| `.agents/rules/fzf-ui.md` | `src/**/*.rs` | fzf keybindings, Catppuccin palette, ANSI constants, shell widget |
+| `.agents/rules/testing.md` | `tests/**`, `src/**/*.rs` | Rust contract tests + fixtures + MANDATORY visual E2E after UI changes |

@@ -43,17 +43,9 @@ body:
       required: true
 
   - type: input
-    id: python
-    attributes:
-      label: Python version
-      placeholder: "e.g., 3.12.1"
-    validations:
-      required: true
-
-  - type: input
     id: version
     attributes:
       label: promptvault version
-      placeholder: "e.g., 0.0.11 (run: python -c 'import promptvault; print(promptvault.__version__)')"
+      placeholder: "e.g., 0.0.11 (run: pv --version)"
     validations:
       required: false

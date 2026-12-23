@@ -386,3 +386,29 @@ fn open(editor: &str, path: &Path, m: &Matches) -> Result<()> {
         Ok(())
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn ansi_changes_inside_a_match_restore_the_last_style() {
+        let m = Matches::locate(&["## Prompt 1", "café"], 1, "café", None).unwrap();
+        assert_eq!(
+            m.highlight("\x1b[31mca\x1b[32mfé!\x1b[0m"),
+            format!("\x1b[31m{MARK}café{R}\x1b[32m!{R}")
+        );
+        let m = Matches::locate(&["31"], 1, "31", None).unwrap();
+        assert_eq!(m.highlight("\x1b[31mabc"), "\x1b[31mabc");
+    }
+    #[test]
+    fn long_match_keeps_two_lines_of_context() {
+        let m = Matches::locate(
+            &["## Prompt 1", "a", "b", "c", "d", "e", "f", "token"],
+            21,
+            "token",
+            None,
+        )
+        .unwrap();
+        assert_eq!((m.offset, m.line), (9, 28));
+    }
+}

@@ -9,8 +9,8 @@ __promptvault_widget() {
         --delimiter=$'\t' --with-nth=2 \
         --preview-window=hidden)
   if [[ -n "$selected" ]]; then
-    READLINE_LINE="${READLINE_LINE}$(echo "$selected" | cut -f2)"
+    READLINE_LINE="${READLINE_LINE}${selected#*$'\t'}"
     READLINE_POINT=${#READLINE_LINE}
   fi
 }
-bind -x '"${PROMPTVAULT_WIDGET_KEY:-\ep}": __promptvault_widget'
+bind -x "\"${PROMPTVAULT_WIDGET_KEY:-\\ep}\": __promptvault_widget"

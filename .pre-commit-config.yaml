@@ -24,3 +24,12 @@ repos:
       - id: ruff
         args: [ --fix ]
       - id: ruff-format
+
+  - repo: local
+    hooks:
+      - id: cargo-fmt
+        name: Rust formatting
+        entry: cargo fmt --all --check
+        language: system
+        types: [rust]
+        pass_filenames: false

@@ -104,7 +104,11 @@ pub fn transform(db: &Connection, key: &str) -> Result<()> {
     } else {
         "Conversations".to_owned()
     };
-    println!("change-prompt({})+change-header({header})+reload({RELOAD})", view.label());
+    println!(
+        "change-prompt({})+change-header({header})+reload({})",
+        view.label(),
+        shell_template(RELOAD, cfg!(windows))
+    );
     Ok(())
 }
 pub fn reload(db: &Connection, q: &str) -> Result<()> {
@@ -138,8 +142,18 @@ pub fn reload(db: &Connection, q: &str) -> Result<()> {
     }
     Ok(())
 }
+fn shell_template(text: &str, windows: bool) -> std::borrow::Cow<'_, str> {
+    if windows {
+        text.replace("$PV_EXE", "%PV_EXE%")
+            .replace("$PV_EDITOR", "%PV_EDITOR%")
+            .replace("$PROMPTVAULT_VAULT", "%PROMPTVAULT_VAULT%")
+            .into()
+    } else {
+        text.into()
+    }
+}
 fn bind(cmd: &mut Command, binding: &str) {
-    cmd.arg("--bind").arg(binding);
+    cmd.arg("--bind").arg(shell_template(binding, cfg!(windows)).as_ref());
 }
 fn options(cmd: &mut Command, v: u32, count: usize, live: bool) {
     if v >= 33 {
@@ -193,8 +207,10 @@ fn options(cmd: &mut Command, v: u32, count: usize, live: bool) {
 fn bindings(cmd: &mut Command, v: u32, live: bool) {
     let file = r#"--vault="$PROMPTVAULT_VAULT" --file={1} --query={q} --seq={4}"#;
     let open = format!(r#""$PV_EXE" _fzf-open --editor="$PV_EDITOR" {file}"#);
-    let inline = if v < 46 { " --inline-scroll" } else { "" };
-    cmd.arg("--preview").arg(format!(r#""$PV_EXE" _fzf-preview {file}{inline}"#));
+    let native_scroll = v >= 46 && !cfg!(windows);
+    let inline = if !native_scroll { " --inline-scroll" } else { "" };
+    let preview = format!(r#""$PV_EXE" _fzf-preview {file}{inline}"#);
+    cmd.arg("--preview").arg(shell_template(&preview, cfg!(windows)).as_ref());
     bind(cmd, &format!("enter:execute({open})"));
     if v >= 38 && !cfg!(windows) {
         bind(cmd, &format!("ctrl-o:become({open})"));
@@ -211,7 +227,7 @@ fn bindings(cmd: &mut Command, v: u32, live: bool) {
         cmd,
         r#"ctrl-e:execute("$PV_EXE" _fzf-action --action export --view auto --items-file {+f})"#,
     );
-    if v >= 46 {
+    if native_scroll {
         let scroll = format!(
             r#"if [ "${{FZF_PREVIEW_LINES:-0}}" -gt 0 ]; then line=1; if [ -n {qquery} ] || [ -n {{4}} ]; then line=$("$PV_EXE" _fzf-preview-offset {file}); fi; echo "change-preview-window({WINDOW}:+${{line:-1}})"; fi"#,
             qquery = "{q}"
@@ -277,6 +293,11 @@ pub fn browse(
     sync::private_dir(&out)?;
     let v = version();
     let mut cmd = Command::new("fzf");
+    // The preview scroll action uses POSIX syntax even when the user's shell is fish.
+    #[cfg(unix)]
+    cmd.env("SHELL", "/bin/sh");
+    #[cfg(windows)]
+    cmd.env_remove("SHELL");
     cmd.env("PV_EXE", env::current_exe()?)
         .env("PROMPTVAULT_DB", path)
         .env("PV_EDITOR", env::var_os("EDITOR").unwrap_or_else(|| "less".into()))
@@ -341,4 +362,40 @@ pub fn stats(db: &Connection, path: &Path) -> Result<()> {
         browse(db, path, "list", "", &f, -1)?;
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn native_shell_expands_only_configured_paths() {
+        let template = r#""$PV_EXE" _fzf-preview --vault="$PROMPTVAULT_VAULT" --query={q}"#;
+        assert_eq!(shell_template(template, false), template);
+        assert_eq!(
+            shell_template(template, true),
+            r#""%PV_EXE%" _fzf-preview --vault="%PROMPTVAULT_VAULT%" --query={q}"#
+        );
+    }
+    #[test]
+    fn older_versions_do_not_get_new_fzf_options() {
+        for v in [32, 33, 38, 45, 46, 53, 54, 58, 60, 62, 63, 76] {
+            let mut cmd = Command::new("fzf");
+            options(&mut cmd, v, 10, true);
+            bindings(&mut cmd, v, true);
+            for (flag, min) in [
+                ("--scheme", 33),
+                ("ctrl-t:", 46),
+                ("--ghost=", 54),
+                ("--input-border", 58),
+                ("ctrl-x:", 60),
+                ("--footer", 63),
+            ] {
+                assert_eq!(
+                    cmd.get_args().any(|a| a.to_string_lossy().starts_with(flag)),
+                    v >= min,
+                    "{flag} on {v}"
+                );
+            }
+        }
+    }
 }

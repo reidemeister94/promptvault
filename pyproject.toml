@@ -1,6 +1,6 @@
 [project]
 name = "promptvault-py"
-version = "0.0.11"
+dynamic = ["version"]
 description = "Search your Claude Code, Codex, and Antigravity conversations from the terminal — Markdown vault + SQLite FTS5 + fzf"
 readme = "README.md"
 license = "MIT"
@@ -13,12 +13,7 @@ classifiers = [
     "Development Status :: 3 - Alpha",
     "Environment :: Console",
     "Intended Audience :: Developers",
-    "Programming Language :: Python :: 3",
-    "Programming Language :: Python :: 3.10",
-    "Programming Language :: Python :: 3.11",
-    "Programming Language :: Python :: 3.12",
-    "Programming Language :: Python :: 3.13",
-    "Operating System :: OS Independent",
+    "Programming Language :: Rust",
     "Topic :: Utilities",
 ]
 
@@ -28,41 +23,21 @@ Repository = "https://github.com/reidemeister94/promptvault"
 Issues = "https://github.com/reidemeister94/promptvault/issues"
 Changelog = "https://github.com/reidemeister94/promptvault/releases"
 
-[project.scripts]
-promptvault = "promptvault.search:main"
-pv = "promptvault.search:main"
-promptvault-sync = "promptvault.sync:main"
-pv-sync = "promptvault.sync:main"
-
 [build-system]
-requires = ["setuptools>=68.0"]
-build-backend = "setuptools.build_meta"
+requires = ["maturin>=1.9,<2"]
+build-backend = "maturin"
 
-[tool.setuptools.package-data]
-promptvault = ["shell/*.zsh", "shell/*.bash"]
+[tool.maturin]
+bindings = "bin"
+locked = true
 
 [tool.ruff]
 line-length = 100
 
 [tool.commitizen]
-version = "0.0.11"
+version_provider = "cargo"
 tag_format = "$version"
-version_files = ["VERSION", "pyproject.toml:version", "promptvault/__init__.py:__version__"]
+version_files = ["VERSION"]
 bump_message = "bump: version $current_version → $new_version"
 update_changelog_on_bump = true
 annotated_tag = true
-
-[tool.pytest.ini_options]
-minversion = "7.3"
-addopts = "-ra -q"
-testpaths = ["tests"]
-log_cli = true
-
-[tool.coverage.run]
-source = ["promptvault"]
-
-[tool.coverage.report]
-exclude_lines = [
-    "if __name__ == .__main__.",
-    "pragma: no cover",
-]

@@ -12,6 +12,6 @@
 
 ## Checklist
 
-- [ ] Tests pass (`pytest tests/ -v`)
-- [ ] Linter and formatter pass (`ruff check . && ruff format --check .`)
-- [ ] No new dependencies added (zero-dep policy)
+- [ ] `make check` passes with synthetic histories.
+- [ ] UI changes pass `make visual`.
+- [ ] The CLI runs without external runtime libraries.

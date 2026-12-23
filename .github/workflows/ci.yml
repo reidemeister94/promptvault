@@ -9,47 +9,38 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   test:
+    timeout-minutes: 30
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
       matrix:
         os: [ubuntu-latest, macos-latest, windows-latest]
-        python-version: ["3.10", "3.11", "3.12", "3.13"]
-
     steps:
-      - uses: actions/checkout@v4
-
-      - name: Set up Python ${{ matrix.python-version }}
-        uses: actions/setup-python@v5
-        with:
-          python-version: ${{ matrix.python-version }}
-
-      - name: Install package
-        run: pip install -e .
-
-      - name: Install test dependencies
-        run: pip install pytest
-
-      - name: Run tests
-        run: pytest tests/ -v --tb=short
-
-  lint:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-
-      - name: Set up Python
-        uses: actions/setup-python@v5
-        with:
-          python-version: "3.12"
-
-      - name: Install ruff
-        run: pip install --constraint requirements-dev.txt ruff
-
-      - name: Lint
-        run: ruff check .
-
-      - name: Format check
-        run: ruff format --check .
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+      - if: runner.os == 'macOS'
+        run: |
+          brew install cargo-deny fzf bat
+          make check
+          make visual
+      - if: runner.os != 'macOS'
+        run: cargo test --locked
+      - if: runner.os != 'macOS'
+        run: cargo clippy --locked --all-targets -- -D warnings
+      - run: uv build --wheel
+      - name: Test installed aliases
+        shell: bash
+        run: |
+          uv tool install dist/*.whl
+          uv tool dir --bin | while read -r bin; do
+            "$bin/pv" --version
+            "$bin/promptvault" --version
+            "$bin/pv-sync" --help
+            "$bin/promptvault-sync" --help
+          done

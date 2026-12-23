@@ -20,7 +20,10 @@ impl Vault {
         fs::write(path, body).unwrap();
     }
     fn command(&self) -> Command {
-        let mut cmd = Command::new(env!("CARGO_BIN_EXE_promptvault"));
+        self.command_for(env!("CARGO_BIN_EXE_promptvault"))
+    }
+    fn command_for(&self, program: &str) -> Command {
+        let mut cmd = Command::new(program);
         for (k, _) in std::env::vars_os() {
             if k.to_string_lossy().starts_with("PROMPTVAULT_") {
                 cmd.env_remove(k);
@@ -317,6 +320,18 @@ fn copies_full_selected_prompts_and_opens_editor_at_match() {
 }
 
 #[test]
+fn installed_commands_share_one_engine() {
+    let v = Vault::new();
+    v.write("history.jsonl", include_str!("fixtures/history.jsonl"));
+    for alias in [env!("CARGO_BIN_EXE_pv-sync"), env!("CARGO_BIN_EXE_promptvault-sync")] {
+        let mut cmd = v.command_for(alias);
+        assert!(success(cmd.output().unwrap()).contains("11 conversations"));
+    }
+    let mut pv = v.command_for(env!("CARGO_BIN_EXE_pv"));
+    assert_eq!(success(pv.args(["recent", "3"]).output().unwrap()), v.run(&["recent", "3"]));
+}
+
+#[test]
 fn sync_does_not_replace_unrelated_notes_or_publish_half_a_vault() {
     let v = Vault::sample();
     let first = query(&v.db(), "SELECT md_path FROM conversations ORDER BY session_id LIMIT 1");
@@ -421,4 +436,24 @@ fn unavailable_cache_keeps_marker_but_broken_archive_aborts_rebuild() {
     v.write("cache/abcd.txt", "resolved");
     assert!(!v.command().arg("sync").output().unwrap().status.success());
     assert_eq!(query(&v.db(), sql), expected);
+}
+
+#[cfg(unix)]
+#[test]
+fn bash_widget_binds_configured_key_and_keeps_backslashes() {
+    let v = Vault::new();
+    let script = v.run(&["shell-init", "bash"]);
+    let setup = r#"bind() { printf '%s\n' "$2"; }
+promptvault() { printf '12:00\tkeep\\tthis\\path\n'; }
+fzf() { cat; }"#;
+    let cmd = format!("{setup}\n{script}\n__promptvault_widget\nprintf '%s' \"$READLINE_LINE\"");
+    let out = success(
+        Command::new("bash")
+            .args(["--noprofile", "--norc", "-c", &cmd])
+            .env("HOME", v.path(""))
+            .env("PROMPTVAULT_WIDGET_KEY", r"\eq")
+            .output()
+            .unwrap(),
+    );
+    assert_eq!(out, "\"\\eq\": __promptvault_widget\nkeep\\tthis\\path");
 }

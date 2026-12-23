@@ -6,8 +6,8 @@
   <a href="https://pypi.org/project/promptvault-py/"><img src="https://img.shields.io/pypi/v/promptvault-py?style=flat-square&amp;color=b4befe&amp;labelColor=313244" alt="PyPI"/></a>
   <a href="https://github.com/reidemeister94/promptvault/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/reidemeister94/promptvault/ci.yml?style=flat-square&amp;label=CI&amp;labelColor=313244" alt="CI"/></a>
   <a href="LICENSE"><img src="https://img.shields.io/github/license/reidemeister94/promptvault?style=flat-square&amp;color=a6adc8&amp;labelColor=313244" alt="License"/></a>
-  <img src="https://img.shields.io/badge/python-3.10+-89b4fa?style=flat-square&amp;labelColor=313244" alt="Python 3.10+"/>
-  <img src="https://img.shields.io/badge/dependencies-zero-a6e3a1?style=flat-square&amp;labelColor=313244" alt="Zero dependencies"/>
+  <img src="https://img.shields.io/badge/Rust-2024-89b4fa?style=flat-square&amp;labelColor=313244" alt="Rust 2024"/>
+  <img src="https://img.shields.io/badge/SQLite-bundled-a6e3a1?style=flat-square&amp;labelColor=313244" alt="SQLite bundled"/>
 </p>
 
 ---
@@ -25,18 +25,20 @@ You solved a tricky migration or wrote the exact debugging prompt two weeks ago 
 ## Quick Start
 
 ```bash
-# Install globally in an isolated environment (recommended)
-uv tool install promptvault-py
-
-# Or with pipx
-pipx install promptvault-py
+# Build and install this checkout with Cargo
+cargo install --locked --path .
 
 pv-sync                        # index all detected agent histories
 pv                             # browse interactively with fzf
 pv search "database migration" # full-text search ranked by relevance
 ```
 
-Upgrade anytime with `uv tool upgrade promptvault-py` (or `pipx upgrade promptvault-py`).
+The release binaries run without Python or a separate SQLite installation.
+PyPI keeps the package name `promptvault-py` for `uv tool install` and `pipx install`.
+Use `uv tool install .` to install this checkout through the existing packaging workflow.
+
+Existing vaults, bookmarks and paste archives work in place. Use `pv hook` for new capture configurations.
+Choose one installer so your shell finds the same version of all four commands.
 
 > Both `pv` / `pv-sync` and the full names `promptvault` / `promptvault-sync` are installed on `PATH`.
 >
@@ -50,7 +52,7 @@ Upgrade anytime with `uv tool upgrade promptvault-py` (or `pipx upgrade promptva
 - **Your history stops disappearing** — Writes plain `YYYY/MM/` Markdown files with YAML frontmatter (ready for Obsidian), reads Codex SQLite history after rollout files are pruned, and archives Claude Code paste-cache files so full pasted text survives cache cleanup.
 - **Jump to the exact line, not just the file** — SQLite FTS5 with BM25 ranking, match summary (`2 matches (#1, #3)`), live preview auto-scrolled to the best match, and `Enter` / `Ctrl-O` opening `$EDITOR` directly on that line (`less`, `vim`/`nvim`, `nano`, `emacs`, `micro`, `code`, `cursor`, `subl`).
 - **Built for terminal workflows** — Filter by project (`Ctrl-P`), date (`Ctrl-D`), source (`Ctrl-S`), or persistent bookmarks (`Ctrl-B` / `Ctrl-G`); multi-select copy (`Ctrl-Y`) or export (`Ctrl-E`, `pv export`); recall past prompts directly on your shell command line with `Alt-P`.
-- **Zero dependencies, zero lock-in** — Python 3.10+ standard library only. Local-first, fast, and backed by plain Markdown and standard SQLite.
+- **Native Rust CLI** uses bundled SQLite with FTS5. Only interactive browsing requires `fzf`.
 
 ---
 
@@ -66,7 +68,7 @@ Upgrade anytime with `uv tool upgrade promptvault-py` (or `pipx upgrade promptva
 - **Codex** (`cx`) — `~/.codex/sessions/**/rollout-*.jsonl` merged with `thread_history_*.sqlite`, `state_*.sqlite`, `session_index.jsonl`, and `history.jsonl` fallback so older pruned rollouts stay searchable.
 - **Antigravity** (`ag`) — `~/.gemini/antigravity/` (desktop) and `~/.gemini/antigravity-cli/` (`agy`), decoding user prompts from `conversations/*.db` with workspace and title metadata from `conversation_summaries.db`.
 
-Each sync deduplicates prompts, filters CLI noise while keeping `/skill <args>` prompts, and rebuilds both the Markdown vault and `prompts.db`. Bookmarks live in a separate `tags.db` and survive every rebuild. `pv` also auto-syncs whenever the database is stale.
+Each sync removes consecutive duplicates and filters CLI commands while keeping `/skill <args>` prompts. It rebuilds `prompts.db` in a transaction and rewrites only changed Markdown files. Bookmarks live in a separate `tags.db` and survive every rebuild. `pv` also auto-syncs whenever the database is stale.
 
 ---
 
@@ -83,7 +85,8 @@ All browse and search commands launch **fzf** by default. Pass `--no-fzf` for pl
 | `pv stats` | Vault overview and interactive project drill-down |
 | `pv export --query QUERY [--format md\|json\|csv]` | Batch export matching prompts to stdout or `--output FILE` |
 | `pv shell-init zsh\|bash` | Print the `Alt-P` shell widget snippet |
-| `pv-sync` | Rebuild the Markdown vault and SQLite index |
+| `pv hook` | Read a Claude Code event from stdin and append it to the capture log |
+| `pv-sync` or `pv sync` | Rebuild the Markdown vault and SQLite index |
 
 ### Keybindings
 
@@ -97,8 +100,8 @@ All browse and search commands launch **fzf** by default. Pass `--no-fzf` for pl
 | `Ctrl-S` | Cycle source filter (`all` / `cc` / `cx` / `ag`) |
 | `Ctrl-B` | Toggle bookmark (`★`) |
 | `Ctrl-G` | Toggle bookmarked-only filter |
-| `Ctrl-Y` | Copy selected conversations to clipboard |
-| `Ctrl-E` | Export selected conversations to a Markdown file |
+| `Ctrl-Y` | Copy full conversations or selected prompt text |
+| `Ctrl-E` | Export conversations or selected prompts to Markdown |
 | `Ctrl-X` | Exclude item from current results |
 | `Ctrl-/` | Toggle preview pane |
 | `Shift-Up` / `Shift-Down` | Scroll preview |
@@ -117,7 +120,7 @@ See [docs/usage.md](docs/usage.md) for the full command reference, fzf version m
 eval "$(pv shell-init zsh)"    # or bash
 ```
 
-**Claude Code hook** — Capture prompts as soon as you submit them (<50ms, silent, errors ignored) by adding to `~/.claude/hooks.json`:
+**Claude Code hook** — Capture prompts as soon as you submit them (silent, best effort) by adding to `~/.claude/hooks.json`:
 
 ```json
 {
@@ -125,7 +128,7 @@ eval "$(pv shell-init zsh)"    # or bash
     "UserPromptSubmit": [{
       "hooks": [{
         "type": "command",
-        "command": "python3 /path/to/promptvault/promptvault/hook.py",
+        "command": "pv hook",
         "timeout": 5000
       }]
     }]
@@ -133,7 +136,7 @@ eval "$(pv shell-init zsh)"    # or bash
 }
 ```
 
-> On Windows, use `python` instead of `python3` and backslash paths.
+> The original `promptvault/hook.py` path forwards to the installed native command for older configurations.
 
 ---
 
@@ -160,14 +163,14 @@ Every path has a sensible default and can be overridden via environment variable
 
 ## Contributing
 
-Contributions are welcome. See [CONTRIBUTING.md](CONTRIBUTING.md) for guidelines. The test suite has 416 tests using synthetic data only and never touches your real history directories.
+Contributions are welcome. See [CONTRIBUTING.md](CONTRIBUTING.md) for guidelines. All tests use synthetic histories in temporary directories.
 
 ```bash
 git clone https://github.com/reidemeister94/promptvault.git
 cd promptvault
-uv tool install --editable .   # global "pv" tracking local source
 make setup-dev-env
-make test && make lint
+make check
+make visual
 ```
 
 ## License

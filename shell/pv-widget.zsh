@@ -9,7 +9,7 @@ __promptvault_widget() {
         --delimiter=$'\t' --with-nth=2 \
         --preview-window=hidden)
   if [[ -n "$selected" ]]; then
-    LBUFFER="${LBUFFER}$(echo "$selected" | cut -f2)"
+    LBUFFER="${LBUFFER}${selected#*$'\t'}"
   fi
   zle reset-prompt
 }

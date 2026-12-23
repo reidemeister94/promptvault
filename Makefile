@@ -1,73 +1,72 @@
-.PHONY: clean tree commitizen install-dev setup-dev-env install install-pipx install-release test lint format test-html-cov-report sync fetch-tags changelog bump bump-version-minor bump-version-major bump-version-patch push-tag
+.PHONY: commitizen install-dev test-html-cov-report check clean install install-pipx install-release setup-dev-env test visual lint format package sync tree changelog fetch-tags bump bump-version-major bump-version-minor bump-version-patch push-tag
 
-FILE=VERSION
-VERSION=v$(shell cat $(FILE))
+check: lint test
+	cargo deny --locked check
+
+test:
+	cargo test --locked
+
+visual:
+	cargo build --locked
+	sh tests/visual.sh
+
+lint:
+	cargo fmt --all --check
+	rustfmt --edition 2024 --check src/alias.rs
+	cargo clippy --locked --all-targets -- -D warnings
+	uvx ruff check tests/visual_test.py promptvault/hook.py
+	uvx ruff format --check tests/visual_test.py promptvault/hook.py
+
+format:
+	cargo fmt --all
+	rustfmt --edition 2024 src/alias.rs
+	uvx ruff format tests/visual_test.py promptvault/hook.py
 
 clean:
-	find . -type d -name __pycache__ -prune -exec rm -rf {} \;
-	find . -type d -name .hypothesis -prune -exec rm -rf {} \;
-	find . -type d -name .pytest_cache -prune -exec rm -rf {} \;
-	find . -type d -name .mypy_cache -prune -exec rm -rf {} \;
-	find . -type d -name .ruff_cache -prune -exec rm -rf {} \;
-	find . -type d -name '*.egg-info' -prune -exec rm -rf {} \;
-	find . -type f -name .DS_Store -delete
-	rm -rf dist/ build/ htmlcov/ .coverage
-
-tree:
-	tree promptvault
+	cargo clean --locked
 
 commitizen:
-	pipx ensurepath
-	pipx install commitizen
-	pipx upgrade commitizen
+	uv tool install commitizen
 
-requirements-dev.txt: requirements-dev.in
-	uv pip compile --upgrade requirements-dev.in -o $@
+install-dev:
+	cargo install cargo-deny --locked
+	uv tool install pre-commit
 
-install-dev: requirements-dev.txt
-	uv pip install -r requirements-dev.txt
+test-html-cov-report:
+	cargo llvm-cov --locked --html
 
 setup-dev-env: install-dev commitizen
 	pre-commit install --hook-type pre-commit --hook-type commit-msg
 
 install:
-	uv tool install --editable .
+	cargo install --locked --path .
 
 install-pipx:
-	pipx install --editable .
+	pipx install .
 
 install-release:
 	uv tool install promptvault-py
 
-test:
-	pytest
+package:
+	uv build
 
-lint:
-	ruff check .
+tree:
+	tree src
 
-format:
-	ruff format .
-
-test-html-cov-report:
-	pytest --cov-report html --cov=promptvault
+sync:
+	cargo run --locked --release -- sync
 
 fetch-tags:
 	git fetch --tags
 
-changelog: setup-dev-env
-	cz changelog --unreleased-version $(VERSION)
+changelog:
+	uvx --from commitizen cz changelog --unreleased-version v$(shell cat VERSION)
 
-bump: fetch-tags setup-dev-env
-	cz bump
+bump: fetch-tags
+	uvx --from commitizen cz bump
 
-bump-version-minor: fetch-tags setup-dev-env
-	cz bump --increment MINOR
-
-bump-version-major: fetch-tags setup-dev-env
-	cz bump --increment MAJOR
-
-bump-version-patch: fetch-tags setup-dev-env
-	cz bump --increment PATCH
+bump-version-major bump-version-minor bump-version-patch: fetch-tags
+	uvx --from commitizen cz bump --increment $(shell echo $(@:bump-version-%=%) | tr a-z A-Z)
 
 push-tag: fetch-tags
 	git push --follow-tags origin main
@@ -79,6 +78,3 @@ push-tag: fetch-tags
 		NOTES=$$(git log --pretty=format:'- %s' $$TAG | grep -v '^- bump:'); \
 	fi; \
 	gh release create $$TAG --title "v$$TAG" --notes "$$NOTES" --latest
-
-sync:
-	promptvault-sync
