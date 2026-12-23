@@ -43,7 +43,10 @@ fn reader(path: &Path) -> Result<rusqlite::Connection> {
         .with_context(|| format!("Cannot read {}", path.display()))
 }
 
+mod actions;
+mod preview;
 mod search;
+mod ui;
 use clap::{Parser, Subcommand};
 use search::query::{self, Filters};
 
@@ -68,6 +71,28 @@ struct Lines {
 }
 #[derive(Subcommand)]
 enum Action {
+    #[command(hide = true, name = "_fzf-transform")]
+    Transform { key: String },
+    #[command(hide = true, name = "_fzf-reload")]
+    Reload {
+        #[arg(default_value = "")]
+        query: String,
+    },
+    /// Record a Claude Code UserPromptSubmit event from stdin.
+    Hook,
+    /// Print the shell widget for Alt-P.
+    ShellInit {
+        #[arg(value_parser=["zsh","bash"])]
+        shell: String,
+    },
+    #[command(hide = true, name = "_fzf-action")]
+    Selection(actions::Selection),
+    #[command(hide = true, name = "_fzf-preview")]
+    Preview(preview::Preview),
+    #[command(hide = true, name = "_fzf-preview-offset")]
+    Offset(preview::Preview),
+    #[command(hide = true, name = "_fzf-open")]
+    Open(preview::Preview),
     #[command(hide = true, name = "_fzf-tag")]
     Tag(search::tags::Tag),
     #[command(hide = true, name = "_fzf-tags")]
@@ -130,54 +155,95 @@ fn database(path: &Path) -> Result<rusqlite::Connection> {
 
 fn main() -> Result<()> {
     let cli = Cli::parse();
+    // UserPromptSubmit must never interrupt the caller, even on an invalid event.
+    if matches!(cli.command, Some(Action::Hook)) {
+        let _ = actions::capture();
+        return Ok(());
+    }
+    if let Some(Action::ShellInit { shell }) = &cli.command {
+        println!(
+            "{}",
+            if shell == "zsh" {
+                include_str!("../shell/pv-widget.zsh")
+            } else {
+                include_str!("../shell/pv-widget.bash")
+            }
+        );
+        return Ok(());
+    }
     let out = output()?;
     let path = cli.db.unwrap_or_else(|| setting("DB", out.join("prompts.db")));
-    if matches!(cli.command, Some(Action::Sync)) {
-        return sync::run(&out, false);
-    }
-    match cli.command {
-        Some(Action::Tag(t)) => return search::tags::run(&path, Some(t)),
-        Some(Action::Tags) => return search::tags::run(&path, None),
-        Some(Action::Lines(_) | Action::Prompts(_) | Action::Widget) => {}
-        _ if path == out.join("prompts.db") => sync::refresh(&out)?,
-        _ => {}
-    }
-    let db = database(&path)?;
     let all = Filters::default();
-    match cli.command.unwrap_or(Action::Recent { count: 15 }) {
-        Action::Tag(_) | Action::Tags | Action::Sync => unreachable!(),
-        Action::Search { query: q, limit } => {
-            if q.is_empty() {
-                println!("Provide a search query or install fzf for interactive mode.");
-            } else {
-                search::plain(&query::hits(&db, &q, &all, limit)?, &q)?;
-            }
+    let db = || database(&path);
+    let interactive = || ui::enabled(cli.no_fzf);
+    let public = || {
+        if path == out.join("prompts.db") {
+            sync::refresh(&out)?;
         }
-        Action::Recent { count } => search::plain(&query::hits(&db, "", &all, count)?, "")?,
-        Action::List { filters, limit } => {
-            search::list(&query::conversations(&db, "", &filters, limit)?)?
+        db()
+    };
+    match cli.command {
+        Some(Action::Hook | Action::ShellInit { .. }) => unreachable!(),
+        Some(Action::Sync) => sync::run(&out, false)?,
+        Some(Action::Selection(args)) => {
+            actions::selected(args, &path, &setting("VAULT", out.join("vault")))?
         }
-        Action::Stats => search::stats(&db)?,
-        Action::Export { query: q, format, output } => {
-            let rows =
-                if q.trim().is_empty() { Vec::new() } else { query::hits(&db, &q, &all, 1000)? };
-            search::export(&rows, &q, &format, output.as_deref())?;
-        }
-        Action::Lines(l) => print!(
+        Some(Action::Preview(p)) => preview::run(p, preview::Mode::Render)?,
+        Some(Action::Offset(p)) => preview::run(p, preview::Mode::Offset)?,
+        Some(Action::Open(p)) => preview::run(p, preview::Mode::Open)?,
+        Some(Action::Tag(t)) => search::tags::run(&path, Some(t))?,
+        Some(Action::Tags) => search::tags::run(&path, None)?,
+        Some(Action::Transform { key }) => ui::transform(&db()?, &key)?,
+        Some(Action::Reload { query }) => ui::reload(&db()?, &query)?,
+        Some(Action::Lines(l)) => print!(
             "{}",
             search::conversation_lines(&query::conversations(
-                &db,
+                &db()?,
                 &l.query,
                 &l.filters,
                 if l.query.is_empty() { -1 } else { 500 }
             )?)?
         ),
-        Action::Prompts(l) => print!(
+        Some(Action::Prompts(l)) => print!(
             "{}",
-            search::prompt_lines(&query::hits(&db, &l.query, &l.filters, 500)?, false)?
+            search::prompt_lines(&query::hits(&db()?, &l.query, &l.filters, 500)?, false)?
         ),
-        Action::Widget => {
-            print!("{}", search::prompt_lines(&query::hits(&db, "", &all, 200)?, true)?)
+        Some(Action::Widget) => {
+            print!("{}", search::prompt_lines(&query::hits(&db()?, "", &all, 200)?, true)?)
+        }
+        Some(Action::Search { query: q, limit }) => {
+            let conn = public()?;
+            if interactive() {
+                ui::browse(&conn, &path, "conv", &q, &all, if q.is_empty() { -1 } else { 500 })?;
+            } else if q.is_empty() {
+                println!("Provide a search query or install fzf for interactive mode.");
+            } else {
+                search::plain(&query::hits(&conn, &q, &all, limit)?, &q)?;
+            }
+        }
+        None if interactive() => ui::browse(&public()?, &path, "conv", "", &all, -1)?,
+        None => search::plain(&query::hits(&public()?, "", &all, 15)?, "")?,
+        Some(Action::Recent { count }) if interactive() => {
+            ui::browse(&public()?, &path, "recent", "", &all, count)?
+        }
+        Some(Action::Recent { count }) => {
+            search::plain(&query::hits(&public()?, "", &all, count)?, "")?
+        }
+        Some(Action::List { filters, limit }) if interactive() => {
+            ui::browse(&public()?, &path, "list", "", &filters, limit)?
+        }
+        Some(Action::List { filters, limit }) => {
+            search::list(&query::conversations(&public()?, "", &filters, limit)?)?
+        }
+        Some(Action::Stats) if interactive() => ui::stats(&public()?, &path)?,
+        Some(Action::Stats) => search::stats(&public()?)?,
+        Some(Action::Export { query: q, format, output }) => {
+            let rows = if q.trim().is_empty() {
+                Vec::new()
+            } else {
+                query::hits(&public()?, &q, &all, 1000)?
+            };
+            search::export(&rows, &q, &format, output.as_deref())?;
         }
     }
     Ok(())

@@ -26,7 +26,9 @@ import json
 import os
 import re
 import sys
+import tempfile
 import time
+from pathlib import Path
 
 import pexpect
 import pyte
@@ -62,13 +64,33 @@ class FzfHarness:
         self.cols = cols
         self.screen = pyte.Screen(cols, rows)
         self.stream = pyte.ByteStream(self.screen)
-        pv_cmd = f"{sys.executable} -m promptvault.search"
+        self.temp = tempfile.TemporaryDirectory()
+        root = Path(self.temp.name)
+        history = root / ".claude/history.jsonl"
+        history.parent.mkdir()
+        history.write_text(
+            Path(__file__).with_name("fixtures").joinpath("history.jsonl").read_text()
+            + json.dumps(
+                {
+                    "sessionId": "visual",
+                    "display": "/best-pr review",
+                    "timestamp": 1800000000000,
+                    "project": "/tmp/a space",
+                }
+            )
+            + "\n"
+        )
+        env = {
+            k: v
+            for k, v in os.environ.items()
+            if not k.startswith(("PROMPTVAULT_", "FZF_", "TMUX"))
+        }
+        env.update(HOME=str(root), USERPROFILE=str(root), TERM="xterm-256color", SHELL="/bin/sh")
         self.child = pexpect.spawn(
-            "bash",
-            ["-c", pv_cmd],
+            str(Path(__file__).resolve().parents[1] / "target/debug/promptvault"),
             dimensions=(rows, cols),
             encoding=None,  # bytes mode for pyte
-            env={**os.environ, "TERM": "xterm-256color"},
+            env=env,
         )
 
     def send(self, text: str):
@@ -132,11 +154,12 @@ class FzfHarness:
     def close(self):
         """Send Escape and close the child process."""
         try:
-            self.child.send(b"\x1b")
-            time.sleep(0.3)
+            if self.child.isalive():
+                self.child.send(b"\x1b")
+                time.sleep(0.3)
             self.child.close(force=True)
-        except Exception:
-            pass
+        finally:
+            self.temp.cleanup()
 
 
 def parse_fzf_state(lines: list[str]) -> dict:

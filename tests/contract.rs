@@ -215,3 +215,103 @@ fn sync_on_change_and_tags_survive_failures() {
     success(v.command().args(args).arg("--toggle").output().unwrap());
     assert!(v.run(&["_fzf-tags"]).is_empty());
 }
+
+#[test]
+fn preview_scores_body_only_and_locks_selected_prompt() {
+    let v = Vault::new();
+    v.write("sample.md","---\nproject: auth\n---\n# Title\n**Project:** example\n---\n## Prompt 1\n\nauth\n\n## Prompt 2\n\nauth token /best-pr debug\n");
+    let run = |cmd: &str, q: &str, seq: &str| {
+        success(
+            v.command()
+                .current_dir(v.path(""))
+                .args([
+                    cmd,
+                    "--vault=.",
+                    "--file=sample.md",
+                    &format!("--query={q}"),
+                    &format!("--seq={seq}"),
+                ])
+                .env("PATH", "")
+                .output()
+                .unwrap(),
+        )
+    };
+    let output = run("_fzf-preview", "auth token", "");
+    assert!(output.starts_with("# Title\n"));
+    assert!(!output.contains("project: auth"));
+    assert!(output.contains("2 matches (#1, #2)"));
+    for (q, text) in [("/best-pr", "best-pr"), ("fix", "debug"), ("-tok", "tok")] {
+        assert!(
+            run("_fzf-preview", q, "")
+                .contains(&format!("\x1b[1;30;48;2;250;179;135m{text}\x1b[0m"))
+        );
+        assert_eq!(run("_fzf-preview-offset", q, ""), "8\n");
+    }
+    assert_eq!(run("_fzf-preview-offset", "auth token", "1"), "4\n");
+    assert_eq!(run("_fzf-preview-offset", "", "2"), "8\n");
+    assert_eq!(run("_fzf-preview-offset", "missing", ""), "1\n");
+}
+
+#[test]
+fn hook_is_silent_and_shell_widgets_are_embedded() {
+    use std::{io::Write, process::Stdio};
+    let v = Vault::new();
+    for input in [r#"{"prompt":"héllo","cwd":"here","session_id":"x"}"#, "bad"] {
+        let mut child = v
+            .command()
+            .arg("hook")
+            .env("PROMPTVAULT_CAPTURE_LOG", v.path("log/capture.jsonl"))
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .unwrap();
+        child.stdin.take().unwrap().write_all(input.as_bytes()).unwrap();
+        let out = child.wait_with_output().unwrap();
+        assert!(out.status.success() && out.stdout.is_empty() && out.stderr.is_empty());
+    }
+    let entry: Value =
+        serde_json::from_slice(&fs::read(v.path("log/capture.jsonl")).unwrap()).unwrap();
+    assert_eq!(entry["prompt"], "héllo");
+    assert_eq!(entry["session_id"], "x");
+    assert_eq!(entry["cwd"], "here");
+    assert!(entry["timestamp"].is_i64());
+    for name in ["bash", "zsh"] {
+        let widget = v.run(&["shell-init", name]);
+        assert!(widget.contains("PROMPTVAULT_WIDGET_KEY") && widget.contains("_fzf-widget-lines"));
+    }
+}
+#[cfg(unix)]
+#[test]
+fn copies_full_selected_prompts_and_opens_editor_at_match() {
+    use std::os::unix::fs::PermissionsExt;
+    let v = Vault::sample();
+    for (name, cmd) in [("pbcopy", "/bin/cat"), ("nano", "printf '%s\\n' \"$@\"")] {
+        v.write(name, &format!("#!/bin/sh\n{cmd} > \"$HOME/result\"\n"));
+        fs::set_permissions(v.path(name), fs::Permissions::from_mode(0o700)).unwrap();
+    }
+    let lines = v.run(&["_fzf-prompt-lines", "docker"]);
+    v.write("items", &lines);
+    let output = v
+        .command()
+        .env("PATH", v.path(""))
+        .args(["_fzf-action", "--view", "prompt", "--action", "copy", "--items-file"])
+        .arg(v.path("items"))
+        .output()
+        .unwrap();
+    success(output);
+    assert_eq!(
+        fs::read_to_string(v.path("result")).unwrap(),
+        "explain how docker networking works\n\ncan you show me a docker-compose example with two services?"
+    );
+    let file = lines.split('\t').next().unwrap();
+    success(
+        v.command()
+            .env("PATH", v.path(""))
+            .args(["_fzf-open", "--editor=nano --flag", "--query=redis", "--file", file, "--vault"])
+            .arg(v.path("out/vault"))
+            .output()
+            .unwrap(),
+    );
+    assert!(fs::read_to_string(v.path("result")).unwrap().starts_with("--flag\n+31\n"));
+}
