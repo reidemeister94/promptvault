@@ -286,6 +286,49 @@ fn hook_is_silent_and_shell_widgets_are_embedded() {
 }
 #[cfg(unix)]
 #[test]
+fn ranked_conversation_previews_the_best_prompt_and_copies_the_whole_session() {
+    use std::os::unix::fs::PermissionsExt;
+    let v = Vault::new();
+    v.write(
+        "history.jsonl",
+        r#"{"display":"sia quindi ma","timestamp":1,"sessionId":"chat"}
+{"display":"ma quindi sia chiaro che sto cercando questa frase","timestamp":2,"sessionId":"chat"}"#,
+    );
+    v.run(&["sync"]);
+    let q = "ma quindi sia";
+    let rows = v.run(&["_fzf-lines", q]);
+    assert_eq!(rows.lines().count(), 1);
+    let fields: Vec<_> = rows.trim_end().split('\t').collect();
+    assert_eq!(fields.get(3), Some(&"2"));
+    let preview = success(
+        v.command()
+            .args(["_fzf-preview", "--inline-scroll", "--query", q, "--seq", fields[3]])
+            .args(["--file", fields[0], "--vault"])
+            .arg(v.path("out/vault"))
+            .env("PATH", "")
+            .output()
+            .unwrap(),
+    );
+    assert!(preview.lines().nth(3).unwrap().contains("## Prompt 2"));
+    v.write("pbcopy", "#!/bin/sh\n/bin/cat > \"$HOME/result\"\n");
+    fs::set_permissions(v.path("pbcopy"), fs::Permissions::from_mode(0o700)).unwrap();
+    v.write("items", &rows);
+    success(
+        v.command()
+            .env("PATH", v.path(""))
+            .args(["_fzf-action", "--view", "auto", "--action", "copy", "--items-file"])
+            .arg(v.path("items"))
+            .output()
+            .unwrap(),
+    );
+    assert_eq!(
+        fs::read(v.path("result")).unwrap(),
+        fs::read(v.path("out/vault").join(fields[0])).unwrap()
+    );
+}
+
+#[cfg(unix)]
+#[test]
 fn copies_full_selected_prompts_and_opens_editor_at_match() {
     use std::os::unix::fs::PermissionsExt;
     let v = Vault::sample();
@@ -380,6 +423,50 @@ fn ignores_tool_output_but_accepts_escaped_codex_events_and_old_schemas() {
     assert_eq!(v.run(&["_fzf-lines", "--source", "codex"]).lines().count(), 2);
     assert!(v.run(&["_fzf-lines", "--source", "antigravity"]).is_empty());
 }
+#[test]
+fn live_search_ranks_phrases_before_prefixes_nearby_and_scattered_terms() {
+    let v = Vault::new();
+    v.write(
+        "history.jsonl",
+        r#"{"display":"Review this example. Ma, quindi sia chiaro che serve solo per il test","timestamp":1,"sessionId":"exact"}
+{"display":"ma quindi siamo pronti","timestamp":2,"sessionId":"prefix"}
+{"display":"sia quindi ma in a longer document with additional context for the reader","timestamp":3,"sessionId":"near"}
+{"display":"ma one two three four five six quindi sia","timestamp":4,"sessionId":"far"}
+{"display":"ma quindi","timestamp":5,"sessionId":"split"}
+{"display":"sia","timestamp":6,"sessionId":"split"}"#,
+    );
+    v.run(&["sync"]);
+    for mode in ["conv", "prompt"] {
+        let rows = success(
+            v.command()
+                .env("FZF_PROMPT", format!("{mode}> "))
+                .args(["_fzf-reload", "ma quindi sia"])
+                .output()
+                .unwrap(),
+        );
+        let ids: Vec<_> = rows.lines().map(|line| line.split('\t').nth(2).unwrap()).collect();
+        assert_eq!(ids, ["exact", "prefix", "near", "far"], "{mode}");
+    }
+}
+
+#[test]
+fn typed_prefix_outranks_synonyms_and_filters_apply_before_fallback() {
+    let v = Vault::new();
+    v.write(
+        "history.jsonl",
+        r#"{"display":"fix the connection to the file server","timestamp":1,"sessionId":"exact","project":"/a"}
+{"display":"fixing several unrelated issues in the interface","timestamp":2,"sessionId":"prefix","project":"/b"}
+{"display":"debug","timestamp":3,"sessionId":"synonym","project":"/b"}"#,
+    );
+    v.run(&["sync"]);
+    let rows = v.run(&["_fzf-prompt-lines", "fix"]);
+    let ids: Vec<_> = rows.lines().map(|line| line.split('\t').nth(2).unwrap()).collect();
+    assert_eq!(ids, ["exact", "prefix", "synonym"]);
+    let fallback = v.run(&["_fzf-lines", "--project", "/b", "fix server"]);
+    assert_eq!(fallback.lines().count(), 1);
+    assert_eq!(fallback.split('\t').nth(2), Some("prefix"));
+}
+
 #[test]
 fn fts_literals_and_synonyms_are_safe_in_multiword_queries() {
     let v = Vault::new();

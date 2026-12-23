@@ -83,7 +83,7 @@ pub fn selected(args: Selection, path: &Path, vault: &Path) -> Result<()> {
     let mut prompts = false;
     for line in items.lines() {
         let fields: Vec<_> = line.split('\t').collect();
-        prompts = args.view == "prompt" || (args.view == "auto" && fields.len() >= 4);
+        prompts = args.view == "prompt" || (args.view == "auto" && fields.len() == 4);
         if prompts {
             if let [_, _, id, seq, ..] = fields.as_slice() {
                 if db.is_none() {

@@ -62,7 +62,7 @@ pub fn conversation_lines(rows: &[Conversation]) -> Result<String> {
             title = title.chars().take(33).collect::<String>() + "..";
         }
         let star = if c.favorite { "\x1b[38;2;166;227;161m★\x1b[0m " } else { "  " };
-        writeln!(
+        write!(
             out,
             "{}\t{star}{DIM}{}  {:2}p{R}  {}  {LAV}{:16}{R}  {title}\t{}",
             c.file,
@@ -72,6 +72,11 @@ pub fn conversation_lines(rows: &[Conversation]) -> Result<String> {
             project(&c.project),
             c.id
         )?;
+        if let Some(seq) = c.best_seq {
+            // Field four drives preview and open. Copy and export still need the whole session.
+            write!(out, "\t{seq}\tconv")?;
+        }
+        out.push('\n');
     }
     Ok(out)
 }

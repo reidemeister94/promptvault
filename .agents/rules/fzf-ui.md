@@ -14,7 +14,8 @@ Run [visual checks](testing.md) whenever the interface or search behavior change
 ## Result rows
 
 Separate fields with tabs. Keep the relative Markdown path, visible text and session ID in that order.
-Append the prompt sequence in prompt mode. Show only the second field.
+Append the prompt sequence in prompt mode. Ranked conversations append the winning sequence and a fifth field, `conv`.
+Preview and open use field four. Only four-field rows represent individual prompts. Show only the second field.
 Copy and export must retrieve full text by session and sequence because the visible text can be truncated.
 
 Use compact source badges (`cc`, `cx`, `ag`) and the Catppuccin Mocha palette.

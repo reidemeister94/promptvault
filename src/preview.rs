@@ -62,6 +62,22 @@ impl Term {
     fn found(&self, text: &str) -> bool {
         self.matches(text).next().is_some()
     }
+
+    fn phrase(query: &str) -> Result<Option<Self>> {
+        let words: Vec<_> = clean_query(query)
+            .split(|c: char| !c.is_alphanumeric())
+            .filter(|s| !s.is_empty())
+            .map(regex::escape)
+            .collect();
+        if words.len() < 2 {
+            return Ok(None);
+        }
+        Ok(Some(Self {
+            re: Regex::new(&format!("(?i){}", words.join(r"[\W_]+")))?,
+            boundary: true,
+            prefix: true,
+        }))
+    }
 }
 #[derive(Default)]
 struct Matches {
@@ -120,12 +136,13 @@ impl Matches {
         if starts.is_empty() && !lines.is_empty() {
             starts.push((0, None));
         }
+        let phrase = Term::phrase(q)?;
         let mut best = 0;
         for (i, &(start, num)) in starts.iter().enumerate() {
             let end = starts.get(i + 1).map_or(lines.len(), |s| s.0);
             let mut seen = vec![false; result.groups.len()];
             let mut line = start;
-            let mut score = 0;
+            let mut score = (None, 0);
             for (j, text) in
                 lines.iter().enumerate().take(end).skip(start + usize::from(num.is_some()))
             {
@@ -136,9 +153,16 @@ impl Matches {
                         hits += 1;
                     }
                 }
-                if hits > score {
+                // A whole phrase beats a prefix, which beats separate terms on the same line.
+                let complete = phrase.as_ref().and_then(|term| {
+                    term.matches(text)
+                        .map(|r| !text[r.end..].starts_with(char::is_alphanumeric))
+                        .max()
+                });
+                let quality = (complete, hits);
+                if quality > score {
                     line = j;
-                    score = hits;
+                    score = quality;
                 }
             }
             let count = seen.iter().filter(|v| **v).count();
@@ -400,6 +424,21 @@ mod tests {
         let m = Matches::locate(&["31"], 1, "31", None).unwrap();
         assert_eq!(m.highlight("\x1b[31mabc"), "\x1b[31mabc");
     }
+    #[test]
+    fn preview_prefers_the_complete_phrase_within_the_selected_prompt() {
+        let lines = [
+            "## Prompt 1",
+            "sia quindi ma",
+            "ma quindi siamo pronti",
+            "one",
+            "two",
+            "three",
+            "Ma, quindi sia chiaro",
+        ];
+        let m = Matches::locate(&lines, 21, "ma quindi sia", Some(1)).unwrap();
+        assert_eq!((m.offset, m.line), (8, 27));
+    }
+
     #[test]
     fn long_match_keeps_two_lines_of_context() {
         let m = Matches::locate(

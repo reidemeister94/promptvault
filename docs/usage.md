@@ -58,8 +58,18 @@ PromptVault treats query punctuation as input text or separators and removes FTS
 It expands `test`, `fix`, `add`, `refactor` and `deploy` with synonyms.
 For example, `fix` can also find `debug`.
 
-Search first requires all term groups. If nothing matches, it retries with any word as a prefix.
-Prompt results use SQLite's BM25 relevance ranking. Matching conversations appear by start time, newest first.
+Search first requires all term groups in one prompt. If no results survive the filters, it retries with any word as a prefix.
+Both views rank results in this order for a query such as `ma quindi sia`.
+
+1. Consecutive whole words in order, as in `Ma, quindi sia chiaro`.
+2. The same sequence with a longer final word, as in `ma quindi siamo`.
+3. Nearby terms in any order, with up to six words between the outer terms.
+4. Other matches, including scattered terms and matches that need synonyms.
+
+Within each group, SQLite's BM25 score ranks prompts by relevance. Newer results win ties.
+Each conversation uses its best prompt for ranking, preview and opening in an editor.
+Copy and export still include the whole conversation. Clear the query to return to chronological order.
+
 Plain search returns 20 results by default. Change this with `-n` or `--limit`.
 Interactive search limits matching conversations and individual prompt results to 500.
 
