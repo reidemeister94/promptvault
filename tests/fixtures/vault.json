@@ -1,0 +1,284 @@
+{
+  "conversations": [
+    [
+      "sess-0001",
+      "explain-how-docker-networking-works",
+      "Docker Networking and Compose Setup",
+      "/Users/test/project-alpha",
+      1700000000000,
+      1700000120000,
+      3,
+      "2023/11/2023-11-14__sess-000__explain-how-docker-networking-works.md",
+      "claude-code"
+    ],
+    [
+      "sess-0002",
+      "session-sess-000",
+      "(no text prompts)",
+      "/Users/test/project-alpha",
+      1700100000000,
+      1700100060000,
+      0,
+      "2023/11/2023-11-16__sess-000__session-sess-000.md",
+      "claude-code"
+    ],
+    [
+      "sess-0003",
+      "image-1",
+      "Check these screenshots",
+      "/Users/test/project-beta",
+      1700200000000,
+      1700200060000,
+      2,
+      "2023/11/2023-11-17__sess-000__image-1.md",
+      "claude-code"
+    ],
+    [
+      "sess-0004",
+      "def-fibonaccin-if-n-1-return-n-return-fibonac",
+      "Def fibonacci(n): if n <= 1: return n return fibonacci(n-1) + fibonacci(n-2) ana...",
+      "/Users/test/project-beta",
+      1700300000000,
+      1700300000000,
+      1,
+      "2023/11/2023-11-18__sess-000__def-fibonaccin-if-n-1-return-n-return-fibonac.md",
+      "claude-code"
+    ],
+    [
+      "sess-0005",
+      "voglio-capire-come-funziona-il-deployment-su-aws-con-le-lamb",
+      "AWS Lambda Deployment Configuration",
+      "/Users/test/progetto-italiano",
+      1700400000000,
+      1700400060000,
+      2,
+      "2023/11/2023-11-19__sess-000__voglio-capire-come-funziona-il-deployment-su-aws-con-le-lamb.md",
+      "claude-code"
+    ],
+    [
+      "sess-0006",
+      "i-need-you-to-refactor-the-entire-authentication-module",
+      "I need you to refactor the entire authentication module because the current impl...",
+      "/Users/test/project-alpha",
+      1700500000000,
+      1700500000000,
+      1,
+      "2023/11/2023-11-20__sess-000__i-need-you-to-refactor-the-entire-authentication-module.md",
+      "claude-code"
+    ],
+    [
+      "sess-0007",
+      "fix-the-superpowers-plugin-installation",
+      "Fix the superpowers plugin installation",
+      "/Users/test/project-alpha",
+      1700600000000,
+      1700600060000,
+      1,
+      "2023/11/2023-11-21__sess-000__fix-the-superpowers-plugin-installation.md",
+      "claude-code"
+    ],
+    [
+      "sess-0008",
+      "run-the-test-suite",
+      "Test Suite Execution and Coverage",
+      "/Users/test/project-gamma",
+      1700700000000,
+      1700700060000,
+      2,
+      "2023/11/2023-11-23__sess-000__run-the-test-suite.md",
+      "claude-code"
+    ],
+    [
+      "sess-0009",
+      "cd-userstestproject-usrbinenv-optanaconda3binpyt",
+      "Run.py",
+      "/Users/test/project-delta",
+      1700800000000,
+      1700800060000,
+      2,
+      "2023/11/2023-11-24__sess-000__cd-userstestproject-usrbinenv-optanaconda3binpyt.md",
+      "claude-code"
+    ],
+    [
+      "sess-0010",
+      "check-the-deployment-status",
+      "Check the deployment status",
+      "/Users/test/my-very-long-project-name-that-exceeds-twenty-chars",
+      1700900000000,
+      1700900000000,
+      1,
+      "2023/11/2023-11-25__sess-001__check-the-deployment-status.md",
+      "claude-code"
+    ],
+    [
+      "sess-0011",
+      "what-version-of-python-am-i-using",
+      "What version of python am I using?",
+      "/Users/test/synthetic",
+      1701000000000,
+      1701000000000,
+      1,
+      "2023/11/2023-11-26__sess-001__what-version-of-python-am-i-using.md",
+      "claude-code"
+    ]
+  ],
+  "prompts": [
+    [
+      1,
+      "sess-0001",
+      "explain how docker networking works",
+      1700000000000,
+      "/Users/test/project-alpha",
+      1
+    ],
+    [
+      2,
+      "sess-0001",
+      "can you show me a docker-compose example with two services?",
+      1700000060000,
+      "/Users/test/project-alpha",
+      2
+    ],
+    [
+      3,
+      "sess-0001",
+      "now add a redis container as well",
+      1700000120000,
+      "/Users/test/project-alpha",
+      3
+    ],
+    [
+      4,
+      "sess-0002",
+      "/help",
+      1700100000000,
+      "/Users/test/project-alpha",
+      1
+    ],
+    [
+      5,
+      "sess-0002",
+      "/compact",
+      1700100060000,
+      "/Users/test/project-alpha",
+      2
+    ],
+    [
+      6,
+      "sess-0003",
+      "[Image #1]",
+      1700200000000,
+      "/Users/test/project-beta",
+      1
+    ],
+    [
+      7,
+      "sess-0003",
+      "[Image #2][Image #3] check these screenshots",
+      1700200060000,
+      "/Users/test/project-beta",
+      2
+    ],
+    [
+      8,
+      "sess-0004",
+      "def fibonacci(n):\n    if n <= 1: return n\n    return fibonacci(n-1) + fibonacci(n-2)\n\nanalyze the pasted code above",
+      1700300000000,
+      "/Users/test/project-beta",
+      1
+    ],
+    [
+      9,
+      "sess-0005",
+      "voglio capire come funziona il deployment su AWS con le lambda",
+      1700400000000,
+      "/Users/test/progetto-italiano",
+      1
+    ],
+    [
+      10,
+      "sess-0005",
+      "sì, è corretto. ora dimmi anche come configurare il VPC",
+      1700400060000,
+      "/Users/test/progetto-italiano",
+      2
+    ],
+    [
+      11,
+      "sess-0006",
+      "I need you to refactor the entire authentication module                                                                                                     \n\n\n\nbecause the current implementation has security vulnerabilities                                                                                           \n\n\nand we need to support OAuth2 and SAML in addition to basic auth",
+      1700500000000,
+      "/Users/test/project-alpha",
+      1
+    ],
+    [
+      12,
+      "sess-0007",
+      "fix the superpowers plugin installation",
+      1700600060000,
+      "/Users/test/project-alpha",
+      1
+    ],
+    [
+      13,
+      "sess-0008",
+      "run the test suite",
+      1700700000000,
+      "/Users/test/project-gamma",
+      1
+    ],
+    [
+      14,
+      "sess-0008",
+      "now show me the coverage report",
+      1700700060000,
+      "/Users/test/project-gamma",
+      2
+    ],
+    [
+      15,
+      "sess-0009",
+      "cd /Users/test/project ; /usr/bin/env /opt/anaconda3/bin/python run.py",
+      1700800000000,
+      "/Users/test/project-delta",
+      1
+    ],
+    [
+      16,
+      "sess-0009",
+      "that failed, can you fix the import error?",
+      1700800060000,
+      "/Users/test/project-delta",
+      2
+    ],
+    [
+      17,
+      "sess-0010",
+      "check the deployment status",
+      1700900000000,
+      "/Users/test/my-very-long-project-name-that-exceeds-twenty-chars",
+      1
+    ],
+    [
+      18,
+      "sess-0011",
+      "what version of python am I using?",
+      1701000000000,
+      "/Users/test/synthetic",
+      1
+    ]
+  ],
+  "markdown": {
+    "2023/11/2023-11-21__sess-000__fix-the-superpowers-plugin-installation.md": "---\nsession_id: sess-0007\nproject: /Users/test/project-alpha\nstarted: 2023-11-21T20:53:20\nended: 2023-11-21T20:54:20\nprompt_count: 1\nsource: claude-code\ntags:\n  - claude-code\n  - promptvault\n---\n\n# Fix the superpowers plugin installation\n\n**Project:** `/Users/test/project-alpha`\n**Duration:** 2023-11-21 20:53 - 20:54 (1 min)\n**Prompts:** 1\n\n---\n\n## Prompt 1 — 20:54:20\n\nfix the superpowers plugin installation\n",
+    "2023/11/2023-11-16__sess-000__session-sess-000.md": "---\nsession_id: sess-0002\nproject: /Users/test/project-alpha\nstarted: 2023-11-16T02:00:00\nended: 2023-11-16T02:01:00\nprompt_count: 2\nsource: claude-code\ntags:\n  - claude-code\n  - promptvault\n---\n\n# /help\n\n**Project:** `/Users/test/project-alpha`\n**Duration:** 2023-11-16 02:00 - 02:01 (1 min)\n**Prompts:** 2\n\n---\n\n## Prompt 1 — 02:00:00\n\n/help\n\n## Prompt 2 — 02:01:00\n\n/compact\n",
+    "2023/11/2023-11-26__sess-001__what-version-of-python-am-i-using.md": "---\nsession_id: sess-0011\nproject: /Users/test/synthetic\nstarted: 2023-11-26T12:00:00\nended: 2023-11-26T12:00:00\nprompt_count: 1\nsource: claude-code\ntags:\n  - claude-code\n  - promptvault\n---\n\n# What version of python am I using?\n\n**Project:** `/Users/test/synthetic`\n**Duration:** 2023-11-26 12:00 - 12:00 (<1 min)\n**Prompts:** 1\n\n---\n\n## Prompt 1 — 12:00:00\n\nwhat version of python am I using?\n",
+    "2023/11/2023-11-18__sess-000__def-fibonaccin-if-n-1-return-n-return-fibonac.md": "---\nsession_id: sess-0004\nproject: /Users/test/project-beta\nstarted: 2023-11-18T09:33:20\nended: 2023-11-18T09:33:20\nprompt_count: 1\nsource: claude-code\ntags:\n  - claude-code\n  - promptvault\n---\n\n# Def fibonacci(n): if n <= 1: return n return fibonacci(n-1) + fibonacci(n-2) ana\n\n**Project:** `/Users/test/project-beta`\n**Duration:** 2023-11-18 09:33 - 09:33 (<1 min)\n**Prompts:** 1\n\n---\n\n## Prompt 1 — 09:33:20\n\ndef fibonacci(n):\n    if n <= 1: return n\n    return fibonacci(n-1) + fibonacci(n-2)\n\nanalyze the pasted code above\n",
+    "2023/11/2023-11-20__sess-000__i-need-you-to-refactor-the-entire-authentication-module.md": "---\nsession_id: sess-0006\nproject: /Users/test/project-alpha\nstarted: 2023-11-20T17:06:40\nended: 2023-11-20T17:06:40\nprompt_count: 1\nsource: claude-code\ntags:\n  - claude-code\n  - promptvault\n---\n\n# I need you to refactor the entire authentication module because the current impl\n\n**Project:** `/Users/test/project-alpha`\n**Duration:** 2023-11-20 17:06 - 17:06 (<1 min)\n**Prompts:** 1\n\n---\n\n## Prompt 1 — 17:06:40\n\nI need you to refactor the entire authentication module\n\nbecause the current implementation has security vulnerabilities\n\nand we need to support OAuth2 and SAML in addition to basic auth\n",
+    "2023/11/2023-11-14__sess-000__explain-how-docker-networking-works.md": "---\nsession_id: sess-0001\nproject: /Users/test/project-alpha\nstarted: 2023-11-14T22:13:20\nended: 2023-11-14T22:15:20\nprompt_count: 3\nsource: claude-code\ntags:\n  - claude-code\n  - promptvault\n---\n\n# Explain how docker networking works\n\n**Project:** `/Users/test/project-alpha`\n**Duration:** 2023-11-14 22:13 - 22:15 (2 min)\n**Prompts:** 3\n\n---\n\n## Prompt 1 — 22:13:20\n\nexplain how docker networking works\n\n## Prompt 2 — 22:14:20\n\ncan you show me a docker-compose example with two services?\n\n## Prompt 3 — 22:15:20\n\nnow add a redis container as well\n",
+    "2023/11/2023-11-23__sess-000__run-the-test-suite.md": "---\nsession_id: sess-0008\nproject: /Users/test/project-gamma\nstarted: 2023-11-23T00:40:00\nended: 2023-11-23T00:41:00\nprompt_count: 2\nsource: claude-code\ntags:\n  - claude-code\n  - promptvault\n---\n\n# Run the test suite\n\n**Project:** `/Users/test/project-gamma`\n**Duration:** 2023-11-23 00:40 - 00:41 (1 min)\n**Prompts:** 2\n\n---\n\n## Prompt 1 — 00:40:00\n\nrun the test suite\n\n## Prompt 2 — 00:41:00\n\nnow show me the coverage report\n",
+    "2023/11/2023-11-17__sess-000__image-1.md": "---\nsession_id: sess-0003\nproject: /Users/test/project-beta\nstarted: 2023-11-17T05:46:40\nended: 2023-11-17T05:47:40\nprompt_count: 2\nsource: claude-code\ntags:\n  - claude-code\n  - promptvault\n---\n\n# [Image #1]\n\n**Project:** `/Users/test/project-beta`\n**Duration:** 2023-11-17 05:46 - 05:47 (1 min)\n**Prompts:** 2\n\n---\n\n## Prompt 1 — 05:46:40\n\n[Image #1]\n\n## Prompt 2 — 05:47:40\n\n[Image #2][Image #3] check these screenshots\n",
+    "2023/11/2023-11-25__sess-001__check-the-deployment-status.md": "---\nsession_id: sess-0010\nproject: /Users/test/my-very-long-project-name-that-exceeds-twenty-chars\nstarted: 2023-11-25T08:13:20\nended: 2023-11-25T08:13:20\nprompt_count: 1\nsource: claude-code\ntags:\n  - claude-code\n  - promptvault\n---\n\n# Check the deployment status\n\n**Project:** `/Users/test/my-very-long-project-name-that-exceeds-twenty-chars`\n**Duration:** 2023-11-25 08:13 - 08:13 (<1 min)\n**Prompts:** 1\n\n---\n\n## Prompt 1 — 08:13:20\n\ncheck the deployment status\n",
+    "2023/11/2023-11-19__sess-000__voglio-capire-come-funziona-il-deployment-su-aws-con-le-lamb.md": "---\nsession_id: sess-0005\nproject: /Users/test/progetto-italiano\nstarted: 2023-11-19T13:20:00\nended: 2023-11-19T13:21:00\nprompt_count: 2\nsource: claude-code\ntags:\n  - claude-code\n  - promptvault\n---\n\n# Voglio capire come funziona il deployment su AWS con le lambda\n\n**Project:** `/Users/test/progetto-italiano`\n**Duration:** 2023-11-19 13:20 - 13:21 (1 min)\n**Prompts:** 2\n\n---\n\n## Prompt 1 — 13:20:00\n\nvoglio capire come funziona il deployment su AWS con le lambda\n\n## Prompt 2 — 13:21:00\n\nsì, è corretto. ora dimmi anche come configurare il VPC\n",
+    "2023/11/2023-11-24__sess-000__cd-userstestproject-usrbinenv-optanaconda3binpyt.md": "---\nsession_id: sess-0009\nproject: /Users/test/project-delta\nstarted: 2023-11-24T04:26:40\nended: 2023-11-24T04:27:40\nprompt_count: 2\nsource: claude-code\ntags:\n  - claude-code\n  - promptvault\n---\n\n# Cd /Users/test/project ; /usr/bin/env /opt/anaconda3/bin/python run.py\n\n**Project:** `/Users/test/project-delta`\n**Duration:** 2023-11-24 04:26 - 04:27 (1 min)\n**Prompts:** 2\n\n---\n\n## Prompt 1 — 04:26:40\n\ncd /Users/test/project ; /usr/bin/env /opt/anaconda3/bin/python run.py\n\n## Prompt 2 — 04:27:40\n\nthat failed, can you fix the import error?\n"
+  }
+}

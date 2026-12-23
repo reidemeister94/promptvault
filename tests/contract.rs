@@ -1,0 +1,179 @@
+use rusqlite::{Connection, types::ValueRef};
+use serde_json::{Value, json};
+use std::{
+    fs,
+    path::PathBuf,
+    process::{Command, Output},
+};
+
+struct Vault(tempfile::TempDir);
+impl Vault {
+    fn new() -> Self {
+        Self(tempfile::tempdir().unwrap())
+    }
+    fn path(&self, name: &str) -> PathBuf {
+        self.0.path().join(name)
+    }
+    fn write(&self, name: &str, body: &str) {
+        let path = self.path(name);
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::write(path, body).unwrap();
+    }
+    fn command(&self) -> Command {
+        let mut cmd = Command::new(env!("CARGO_BIN_EXE_promptvault"));
+        for (k, _) in std::env::vars_os() {
+            if k.to_string_lossy().starts_with("PROMPTVAULT_") {
+                cmd.env_remove(k);
+            }
+        }
+        cmd.env("HOME", self.path(""))
+            .env("USERPROFILE", self.path(""))
+            .env("PROMPTVAULT_HISTORY", self.path("history.jsonl"))
+            .env("PROMPTVAULT_PROJECTS", self.path("projects"))
+            .env("PROMPTVAULT_PASTE_CACHE", self.path("cache"))
+            .env("PROMPTVAULT_CODEX_HOME", self.path("codex"))
+            .env("PROMPTVAULT_CODEX_SESSIONS", self.path("codex/sessions"))
+            .env("PROMPTVAULT_ANTIGRAVITY", self.path("ag"))
+            .env("PROMPTVAULT_OUTPUT", self.path("out"));
+        cmd
+    }
+    fn run(&self, args: &[&str]) -> String {
+        success(self.command().args(args).output().unwrap())
+    }
+    fn db(&self) -> Connection {
+        Connection::open(self.path("out/prompts.db")).unwrap()
+    }
+    fn sample() -> Self {
+        let v = Self::new();
+        v.write("history.jsonl", include_str!("fixtures/history.jsonl"));
+        v.write("projects/p/sessions-index.json", include_str!("fixtures/sessions-index.json"));
+        v.run(&["sync"]);
+        v
+    }
+}
+fn success(out: Output) -> String {
+    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+    String::from_utf8(out.stdout).unwrap()
+}
+fn query(db: &Connection, sql: &str) -> Value {
+    let mut stmt = db.prepare(sql).unwrap();
+    let cols = stmt.column_count();
+    let rows = stmt
+        .query_map([], |r| {
+            Ok((0..cols)
+                .map(|i| match r.get_ref(i).unwrap() {
+                    ValueRef::Integer(n) => json!(n),
+                    ValueRef::Text(s) => json!(std::str::from_utf8(s).unwrap()),
+                    _ => panic!("unexpected column"),
+                })
+                .collect::<Vec<_>>())
+        })
+        .unwrap()
+        .collect::<Result<Vec<_>, _>>()
+        .unwrap();
+    json!(rows)
+}
+
+#[test]
+fn sync_matches_python_vault() {
+    let v = Vault::sample();
+    let expected: Value = serde_json::from_str(include_str!("fixtures/vault.json")).unwrap();
+    for _ in 0..2 {
+        assert_eq!(
+            query(&v.db(), "SELECT * FROM conversations ORDER BY session_id"),
+            expected["conversations"]
+        );
+        assert_eq!(
+            query(&v.db(), "SELECT * FROM prompts ORDER BY session_id,seq"),
+            expected["prompts"]
+        );
+        let index = fs::read_to_string(v.path("out/vault/_index.md")).unwrap();
+        for (file, body) in expected["markdown"].as_object().unwrap() {
+            assert_eq!(
+                fs::read_to_string(v.path("out/vault").join(file)).unwrap(),
+                body.as_str().unwrap()
+            );
+            assert!(index.contains(file));
+        }
+        v.run(&["sync"]);
+    }
+}
+
+#[test]
+fn merges_live_sources_and_retains_pastes() {
+    let v = Vault::new();
+    v.write("history.jsonl",r#"{"display":"[Pasted text #1]","pastedContents":{"1":{"contentHash":"a82"}},"sessionId":"a","timestamp":1}"#);
+    v.write("cache/a82.txt", "retained è\n");
+    v.write("codex/sessions/month/rollout-one.jsonl",r#"{"type":"session_meta","payload":{"id":"b","cwd":"/project"}}
+bad
+{"type":"event_msg","payload":{"type":"user_message","message":"legacy"},"timestamp":"2026-07-09T09:53:20.123456789Z"}
+{"type":"event_msg","payload":{"type":"item_completed","completed_at_ms":12,"item":{"type":"UserMessage","content":[{"type":"text","text":"current"}]}}}"#);
+    v.write(
+        "codex/sessions/rollout-sub.jsonl",
+        r#"{"type":"session_meta","payload":{"id":"sub","source":{}}}
+{"type":"event_msg","payload":{"type":"user_message","message":"agent"}}"#,
+    );
+    v.write(
+        "codex/history.jsonl",
+        r#"{"session_id":"c","text":"discard"}
+{"session_id":"d","ts":2,"text":"fallback"}"#,
+    );
+    v.write("codex/session_index.jsonl", r#"{"id":"d","thread_name":"Old session"}"#);
+    let state = Connection::open(v.path("codex/state_10.sqlite")).unwrap();
+    state.execute_batch("CREATE TABLE threads(id,cwd,name,source); INSERT INTO threads VALUES('c','project','Old thread','cli'),('agent','','','{}');").unwrap();
+    let history = Connection::open(v.path("codex/thread_history_2.sqlite")).unwrap();
+    history.execute_batch(r#"PRAGMA journal_mode=WAL;
+    CREATE TABLE thread_items(thread_id,created_at_ms,item_json,item_type,rollout_ordinal);
+    INSERT INTO thread_items VALUES('c',23,'{"content":[{"type":"text","text":"pruned"}]}','userMessage',1),
+    ('b',0,'{"content":[{"type":"text","text":"duplicate"}]}','userMessage',2),
+    ('agent',0,'{"content":[{"type":"text","text":"agent"}]}','userMessage',3);"#).unwrap();
+    v.write("ag/conversations/corrupt.db", "not a db");
+    let ag = Connection::open(v.path("ag/conversations/e.db")).unwrap();
+    ag.execute_batch(
+        "PRAGMA journal_mode=WAL; CREATE TABLE steps(idx,step_type,step_payload);
+    INSERT INTO steps VALUES(1,14,x'2a060a04080310009a0107120568656c6c6f'),(2,15,x'01'),
+    (3,14,x'9a01111a0a1208da01050a030a01781a030a0121');",
+    )
+    .unwrap();
+    Connection::open(v.path("ag/conversation_summaries.db"))
+        .unwrap()
+        .execute_batch(
+            r#"CREATE TABLE conversation_summaries(conversation_id,title,workspace_uris);
+    INSERT INTO conversation_summaries VALUES('e','AG','["file:///my%20project"]');"#,
+        )
+        .unwrap();
+    for _ in 0..2 {
+        let result = v.command().arg("sync").output().unwrap();
+        assert!(String::from_utf8_lossy(&result.stderr).contains("corrupt.db"));
+        success(result);
+        assert_eq!(
+            query(
+                &v.db(),
+                "SELECT session_id,prompt_text,timestamp FROM prompts ORDER BY session_id,seq"
+            ),
+            json!([
+                ["a", "retained è", 1],
+                ["b", "current", 12],
+                ["b", "legacy", 1783590800123_i64],
+                ["c", "pruned", 23],
+                ["d", "fallback", 2000],
+                ["e", "/x!", 0],
+                ["e", "hello", 3000]
+            ])
+        );
+        assert_eq!(
+            query(
+                &v.db(),
+                "SELECT source,display_name,project FROM conversations WHERE session_id>='c' ORDER BY session_id"
+            ),
+            json!([
+                ["codex", "Old thread", "project"],
+                ["codex", "Old session", ""],
+                ["antigravity", "AG", "/my project"]
+            ])
+        );
+        if v.path("cache/a82.txt").exists() {
+            fs::remove_file(v.path("cache/a82.txt")).unwrap();
+        }
+    }
+}

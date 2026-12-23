@@ -1,0 +1,25 @@
+[graph]
+all-features = true
+
+[advisories]
+yanked = "deny"
+# A crate that loses its maintainer fails the check only when this project names it. A known
+# vulnerability always fails it.
+unmaintained = "workspace"
+
+[licenses]
+allow = [
+    "Apache-2.0",
+    "Apache-2.0 WITH LLVM-exception",
+    "MIT",
+    "Unicode-3.0",
+]
+private = { ignore = true }
+
+[bans]
+multiple-versions = "allow"
+wildcards = "deny"
+
+[sources]
+unknown-registry = "deny"
+unknown-git = "deny"

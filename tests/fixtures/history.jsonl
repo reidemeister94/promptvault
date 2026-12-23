@@ -1,0 +1,20 @@
+{"display": "explain how docker networking works", "pastedContents": {}, "timestamp": 1700000000000, "project": "/Users/test/project-alpha", "sessionId": "sess-0001"}
+{"display": "can you show me a docker-compose example with two services?", "pastedContents": {}, "timestamp": 1700000060000, "project": "/Users/test/project-alpha", "sessionId": "sess-0001"}
+{"display": "now add a redis container as well", "pastedContents": {}, "timestamp": 1700000120000, "project": "/Users/test/project-alpha", "sessionId": "sess-0001"}
+{"display": "/help ", "pastedContents": {}, "timestamp": 1700100000000, "project": "/Users/test/project-alpha", "sessionId": "sess-0002"}
+{"display": "/compact ", "pastedContents": {}, "timestamp": 1700100060000, "project": "/Users/test/project-alpha", "sessionId": "sess-0002"}
+{"display": "[Image #1]", "pastedContents": {}, "timestamp": 1700200000000, "project": "/Users/test/project-beta", "sessionId": "sess-0003"}
+{"display": "[Image #2][Image #3] check these screenshots", "pastedContents": {}, "timestamp": 1700200060000, "project": "/Users/test/project-beta", "sessionId": "sess-0003"}
+{"display": "[Pasted text #1 +10 lines]\n\nanalyze the pasted code above", "pastedContents": {"1": {"id": 1, "type": "text", "content": "def fibonacci(n):\n    if n <= 1: return n\n    return fibonacci(n-1) + fibonacci(n-2)"}}, "timestamp": 1700300000000, "project": "/Users/test/project-beta", "sessionId": "sess-0004"}
+{"display": "voglio capire come funziona il deployment su AWS con le lambda", "pastedContents": {}, "timestamp": 1700400000000, "project": "/Users/test/progetto-italiano", "sessionId": "sess-0005"}
+{"display": "sì, è corretto. ora dimmi anche come configurare il VPC", "pastedContents": {}, "timestamp": 1700400060000, "project": "/Users/test/progetto-italiano", "sessionId": "sess-0005"}
+{"display": "I need you to refactor the entire authentication module                                                                                                     \n\n\n\nbecause the current implementation has security vulnerabilities                                                                                           \n\n\nand we need to support OAuth2 and SAML in addition to basic auth", "pastedContents": {}, "timestamp": 1700500000000, "project": "/Users/test/project-alpha", "sessionId": "sess-0006"}
+{"display": "/my-custom-command", "pastedContents": {}, "timestamp": 1700600000000, "project": "/Users/test/project-alpha", "sessionId": "sess-0007"}
+{"display": "fix the superpowers plugin installation", "pastedContents": {}, "timestamp": 1700600060000, "project": "/Users/test/project-alpha", "sessionId": "sess-0007"}
+{"display": "run the test suite", "pastedContents": {}, "timestamp": 1700700000000, "project": "/Users/test/project-gamma", "sessionId": "sess-0008"}
+{"display": "run the test suite", "pastedContents": {}, "timestamp": 1700700001000, "project": "/Users/test/project-gamma", "sessionId": "sess-0008"}
+{"display": "now show me the coverage report", "pastedContents": {}, "timestamp": 1700700060000, "project": "/Users/test/project-gamma", "sessionId": "sess-0008"}
+{"display": "cd /Users/test/project ; /usr/bin/env /opt/anaconda3/bin/python run.py", "pastedContents": {}, "timestamp": 1700800000000, "project": "/Users/test/project-delta", "sessionId": "sess-0009"}
+{"display": "that failed, can you fix the import error?", "pastedContents": {}, "timestamp": 1700800060000, "project": "/Users/test/project-delta", "sessionId": "sess-0009"}
+{"display": "check the deployment status", "pastedContents": {}, "timestamp": 1700900000000, "project": "/Users/test/my-very-long-project-name-that-exceeds-twenty-chars", "sessionId": "sess-0010"}
+{"display": "what version of python am I using?", "pastedContents": {}, "timestamp": 1701000000000, "project": "/Users/test/synthetic", "sessionId": "sess-0011"}
