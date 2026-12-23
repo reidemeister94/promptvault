@@ -177,3 +177,41 @@ bad
         }
     }
 }
+
+#[test]
+fn cli_matches_python_outputs() {
+    let v = Vault::sample();
+    let cases: Vec<(Vec<String>, String)> =
+        serde_json::from_str(include_str!("fixtures/cli.json")).unwrap();
+    for (args, expected) in cases {
+        let text = success(v.command().args(&args).output().unwrap());
+        let expected = expected.replace("v0.0.11", concat!("v", env!("CARGO_PKG_VERSION")));
+        assert_eq!(text, expected, "{args:?}");
+    }
+}
+
+#[test]
+fn sync_on_change_and_tags_survive_failures() {
+    let v = Vault::new();
+    v.write("history.jsonl", r#"{"display":"best-practices","sessionId":"abc","timestamp":1}"#);
+    assert!(v.run(&["search", "/best-pr"]).contains("best-practices"));
+    v.write("out/vault/notes.md", "my note");
+    let args = ["_fzf-tag", "--session-id", "abc", "--tag", "bookmarked"];
+    v.run(&args);
+    assert_eq!(v.run(&["_fzf-tags"]), "bookmarked\n");
+    let snapshot = v.db();
+    snapshot.execute_batch("BEGIN").unwrap();
+    let sql = "SELECT prompt_text FROM prompts";
+    let before = query(&snapshot, sql);
+    std::thread::sleep(std::time::Duration::from_millis(10));
+    v.write("history.jsonl", r#"{"display":"changed","sessionId":"abc","timestamp":2}"#);
+    assert!(v.run(&["recent"]).contains("changed"));
+    assert_eq!(query(&snapshot, sql), before);
+    assert!(v.run(&["_fzf-lines", "--tag", "bookmarked"]).contains('★'));
+    v.write("history.jsonl", "{");
+    assert!(!v.command().arg("sync").output().unwrap().status.success());
+    assert_eq!(query(&v.db(), sql), json!([["changed"]]));
+    assert_eq!(fs::read_to_string(v.path("out/vault/notes.md")).unwrap(), "my note");
+    success(v.command().args(args).arg("--toggle").output().unwrap());
+    assert!(v.run(&["_fzf-tags"]).is_empty());
+}

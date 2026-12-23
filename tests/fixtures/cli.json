@@ -1,0 +1,124 @@
+[
+  [
+    [
+      "recent",
+      "5"
+    ],
+    "\n\u001b[1mLast 5 prompts:\u001b[0m\n\n  \u001b[36m2023-11-26 12:00\u001b[0m  \u001b[1mwhat version of python am I using?\u001b[0m\n  \u001b[2mWhat version of python am I using? · synthetic\u001b[0m\n\n  \u001b[36m2023-11-25 08:13\u001b[0m  \u001b[1mcheck the deployment status\u001b[0m\n  \u001b[2mCheck the deployment status · my-very-long-projec…\u001b[0m\n\n  \u001b[36m2023-11-24 04:27\u001b[0m  \u001b[1mthat failed, can you fix the import error?\u001b[0m\n  \u001b[2mRun.py · project-delta\u001b[0m\n\n  \u001b[36m2023-11-24 04:26\u001b[0m  \u001b[1mcd /Users/test/project ; /usr/bin/env /opt/anaconda3/bin/python run.py\u001b[0m\n  \u001b[2mRun.py · project-delta\u001b[0m\n\n  \u001b[36m2023-11-23 00:41\u001b[0m  \u001b[1mnow show me the coverage report\u001b[0m\n  \u001b[2mTest Suite Execution and Coverage · project-gamma\u001b[0m\n\n"
+  ],
+  [
+    [
+      "list",
+      "--date",
+      "2023-11-14"
+    ],
+    "\n\u001b[1m1 conversation(s):\u001b[0m\n\n  \u001b[36m2023-11-14 22:13–22:15\u001b[0m  \u001b[1mDocker Networking and Compose Setup\u001b[0m  \u001b[32m3p\u001b[0m  \u001b[2mproject-alpha\u001b[0m\n\n"
+  ],
+  [
+    [
+      "list",
+      "--project",
+      "alpha",
+      "-n",
+      "2"
+    ],
+    "\n\u001b[1m2 conversation(s):\u001b[0m\n\n  \u001b[36m2023-11-21 20:53–20:54\u001b[0m  \u001b[1mFix the superpowers plugin installation\u001b[0m  \u001b[32m1p\u001b[0m  \u001b[2mproject-alpha\u001b[0m\n\n  \u001b[36m2023-11-20 17:06–17:06\u001b[0m  \u001b[1mI need you to refactor the entire authentication module because the current impl...\u001b[0m  \u001b[32m1p\u001b[0m  \u001b[2mproject-alpha\u001b[0m\n\n"
+  ],
+  [
+    [
+      "stats"
+    ],
+    "\n\u001b[1mPrompt Vault\u001b[0m \u001b[2mv0.0.11\u001b[0m\n\n  Conversations:  \u001b[36m10\u001b[0m\n  Prompts:        \u001b[36m16\u001b[0m\n  Projects:       \u001b[36m7\u001b[0m\n  Date range:     \u001b[36m2023-11-14 22:13 — 2023-11-26 12:00\u001b[0m\n\n  \u001b[1mTop projects:\u001b[0m\n    project-alpha          \u001b[33m██████████████████████████████\u001b[0m 4\n    project-beta           \u001b[33m███████████████\u001b[0m 2\n    synthetic              \u001b[33m███████\u001b[0m 1\n    project-gamma          \u001b[33m███████\u001b[0m 1\n    project-delta          \u001b[33m███████\u001b[0m 1\n\n"
+  ],
+  [
+    [
+      "search",
+      "docker"
+    ],
+    "\n\u001b[1mFound 2 result(s) for 'docker':\u001b[0m\n\n  \u001b[36m2023-11-14 22:13\u001b[0m  \u001b[38;2;203;166;247mcc\u001b[0m  \u001b[1mexplain how docker networking works\u001b[0m\n  \u001b[2mDocker Networking and Compose Setup · project-alpha\u001b[0m\n\n  \u001b[36m2023-11-14 22:14\u001b[0m  \u001b[38;2;203;166;247mcc\u001b[0m  \u001b[1mcan you show me a docker-compose example with two services?\u001b[0m\n  \u001b[2mDocker Networking and Compose Setup · project-alpha\u001b[0m\n\n"
+  ],
+  [
+    [
+      "search",
+      "pytes"
+    ],
+    "No results for 'pytes'\n"
+  ],
+  [
+    [
+      "search",
+      "fix"
+    ],
+    "\n\u001b[1mFound 2 result(s) for 'fix':\u001b[0m\n\n  \u001b[36m2023-11-21 20:54\u001b[0m  \u001b[38;2;203;166;247mcc\u001b[0m  \u001b[1mfix the superpowers plugin installation\u001b[0m\n  \u001b[2mFix the superpowers plugin installation · project-alpha\u001b[0m\n\n  \u001b[36m2023-11-24 04:27\u001b[0m  \u001b[38;2;203;166;247mcc\u001b[0m  \u001b[1mthat failed, can you fix the import error?\u001b[0m\n  \u001b[2mRun.py · project-delta\u001b[0m\n\n"
+  ],
+  [
+    [
+      "search",
+      "deployment"
+    ],
+    "\n\u001b[1mFound 2 result(s) for 'deployment':\u001b[0m\n\n  \u001b[36m2023-11-25 08:13\u001b[0m  \u001b[38;2;203;166;247mcc\u001b[0m  \u001b[1mcheck the deployment status\u001b[0m\n  \u001b[2mCheck the deployment status · my-very-long-projec…\u001b[0m\n\n  \u001b[36m2023-11-19 13:20\u001b[0m  \u001b[38;2;203;166;247mcc\u001b[0m  \u001b[1mvoglio capire come funziona il deployment su AWS con le lambda\u001b[0m\n  \u001b[2mAWS Lambda Deployment Configuration · progetto-italiano\u001b[0m\n\n"
+  ],
+  [
+    [
+      "search",
+      "docker unknown"
+    ],
+    "\n\u001b[1mFound 2 result(s) for 'docker unknown':\u001b[0m\n\n  \u001b[36m2023-11-14 22:13\u001b[0m  \u001b[38;2;203;166;247mcc\u001b[0m  \u001b[1mexplain how docker networking works\u001b[0m\n  \u001b[2mDocker Networking and Compose Setup · project-alpha\u001b[0m\n\n  \u001b[36m2023-11-14 22:14\u001b[0m  \u001b[38;2;203;166;247mcc\u001b[0m  \u001b[1mcan you show me a docker-compose example with two services?\u001b[0m\n  \u001b[2mDocker Networking and Compose Setup · project-alpha\u001b[0m\n\n"
+  ],
+  [
+    [
+      "search",
+      "missing"
+    ],
+    "No results for 'missing'\n"
+  ],
+  [
+    [
+      "export",
+      "--query",
+      "docker",
+      "--format",
+      "csv"
+    ],
+    "prompt,timestamp,project,conversation,md_path\r\nexplain how docker networking works,1700000000000,/Users/test/project-alpha,Docker Networking and Compose Setup,2023/11/2023-11-14__sess-000__explain-how-docker-networking-works.md\r\ncan you show me a docker-compose example with two services?,1700000060000,/Users/test/project-alpha,Docker Networking and Compose Setup,2023/11/2023-11-14__sess-000__explain-how-docker-networking-works.md\r\n\n"
+  ],
+  [
+    [
+      "export",
+      "--query",
+      "docker",
+      "--format",
+      "md"
+    ],
+    "## 2023-11-14 22:13 — Docker Networking and Compose Setup\n\n**Project:** /Users/test/project-alpha\n\nexplain how docker networking works\n\n---\n\n## 2023-11-14 22:14 — Docker Networking and Compose Setup\n\n**Project:** /Users/test/project-alpha\n\ncan you show me a docker-compose example with two services?\n\n"
+  ],
+  [
+    [
+      "export",
+      "--query",
+      "missing",
+      "--format",
+      "json"
+    ],
+    "[]\n"
+  ],
+  [
+    [
+      "_fzf-lines"
+    ],
+    "2023/11/2023-11-26__sess-001__what-version-of-python-am-i-using.md\t  \u001b[2m11-26 12:00   1p\u001b[0m  \u001b[38;2;203;166;247mcc\u001b[0m  \u001b[38;2;180;190;254msynthetic       \u001b[0m  What version of python\tsess-0011\n2023/11/2023-11-25__sess-001__check-the-deployment-status.md\t  \u001b[2m11-25 08:13   1p\u001b[0m  \u001b[38;2;203;166;247mcc\u001b[0m  \u001b[38;2;180;190;254mmy-very-long-projec…\u001b[0m  Check the deployment status\tsess-0010\n2023/11/2023-11-24__sess-000__cd-userstestproject-usrbinenv-optanaconda3binpyt.md\t  \u001b[2m11-24 04:26   2p\u001b[0m  \u001b[38;2;203;166;247mcc\u001b[0m  \u001b[38;2;180;190;254mproject-delta   \u001b[0m  Run.py\tsess-0009\n2023/11/2023-11-23__sess-000__run-the-test-suite.md\t  \u001b[2m11-23 00:40   2p\u001b[0m  \u001b[38;2;203;166;247mcc\u001b[0m  \u001b[38;2;180;190;254mproject-gamma   \u001b[0m  Test Suite Execution and\tsess-0008\n2023/11/2023-11-21__sess-000__fix-the-superpowers-plugin-installation.md\t  \u001b[2m11-21 20:53   1p\u001b[0m  \u001b[38;2;203;166;247mcc\u001b[0m  \u001b[38;2;180;190;254mproject-alpha   \u001b[0m  Fix the superpowers plugin\tsess-0007\n2023/11/2023-11-20__sess-000__i-need-you-to-refactor-the-entire-authentication-module.md\t  \u001b[2m11-20 17:06   1p\u001b[0m  \u001b[38;2;203;166;247mcc\u001b[0m  \u001b[38;2;180;190;254mproject-alpha   \u001b[0m  I need you to\tsess-0006\n2023/11/2023-11-19__sess-000__voglio-capire-come-funziona-il-deployment-su-aws-con-le-lamb.md\t  \u001b[2m11-19 13:20   2p\u001b[0m  \u001b[38;2;203;166;247mcc\u001b[0m  \u001b[38;2;180;190;254mprogetto-italiano\u001b[0m  AWS Lambda Deployment Configuration\tsess-0005\n2023/11/2023-11-18__sess-000__def-fibonaccin-if-n-1-return-n-return-fibonac.md\t  \u001b[2m11-18 09:33   1p\u001b[0m  \u001b[38;2;203;166;247mcc\u001b[0m  \u001b[38;2;180;190;254mproject-beta    \u001b[0m  Def fibonacci(n): if n\tsess-0004\n2023/11/2023-11-17__sess-000__image-1.md\t  \u001b[2m11-17 05:46   2p\u001b[0m  \u001b[38;2;203;166;247mcc\u001b[0m  \u001b[38;2;180;190;254mproject-beta    \u001b[0m  Check these screenshots\tsess-0003\n2023/11/2023-11-14__sess-000__explain-how-docker-networking-works.md\t  \u001b[2m11-14 22:13   3p\u001b[0m  \u001b[38;2;203;166;247mcc\u001b[0m  \u001b[38;2;180;190;254mproject-alpha   \u001b[0m  Docker Networking and Compose\tsess-0001\n"
+  ],
+  [
+    [
+      "_fzf-prompt-lines",
+      "docker"
+    ],
+    "2023/11/2023-11-14__sess-000__explain-how-docker-networking-works.md\t\u001b[2m11-14 22:13\u001b[0m  \u001b[38;2;203;166;247mcc\u001b[0m  \u001b[38;2;180;190;254mproject-alpha   \u001b[0m  explain how docker networking works\tsess-0001\t1\n2023/11/2023-11-14__sess-000__explain-how-docker-networking-works.md\t\u001b[2m11-14 22:14\u001b[0m  \u001b[38;2;203;166;247mcc\u001b[0m  \u001b[38;2;180;190;254mproject-alpha   \u001b[0m  can you show me a docker-compose example with two services?\tsess-0001\t2\n"
+  ],
+  [
+    [
+      "_fzf-widget-lines"
+    ],
+    "11-26 12:00\twhat version of python am I using?\n11-25 08:13\tcheck the deployment status\n11-24 04:27\tthat failed, can you fix the import error?\n11-24 04:26\tcd /Users/test/project ; /usr/bin/env /opt/anaconda3/bin/python run.py\n11-23 00:41\tnow show me the coverage report\n11-23 00:40\trun the test suite\n11-21 20:54\tfix the superpowers plugin installation\n11-20 17:06\tI need you to refactor the entire authentication module because the current implementation has security vulnerabilities and we need to support OAuth2 and SAML in addition to basic auth\n11-19 13:21\tsì, è corretto. ora dimmi anche come configurare il VPC\n11-19 13:20\tvoglio capire come funziona il deployment su AWS con le lambda\n11-18 09:33\tdef fibonacci(n): if n <= 1: return n return fibonacci(n-1) + fibonacci(n-2) analyze the pasted code above\n11-17 05:47\tcheck these screenshots\n11-14 22:15\tnow add a redis container as well\n11-14 22:14\tcan you show me a docker-compose example with two services?\n11-14 22:13\texplain how docker networking works\n"
+  ]
+]

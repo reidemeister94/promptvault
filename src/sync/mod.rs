@@ -166,6 +166,12 @@ pub fn run(out: &Path, quiet: bool) -> Result<()> {
     let guard =
         File::options().create(true).truncate(false).write(true).open(out.join(".sync.lock"))?;
     guard.lock()?;
+    if quiet {
+        if !stale(out)? {
+            return Ok(());
+        }
+        eprint!("\x1b[2mSyncing...\x1b[0m ");
+    }
     let started = SystemTime::now();
     let history = setting("HISTORY", home()?.join(".claude/history.jsonl"));
     let mut sessions = Sessions::new();
@@ -189,7 +195,11 @@ pub fn run(out: &Path, quiet: bool) -> Result<()> {
     }
     vault::build(out, sessions, started.try_into()?)?;
     // A write during the scan must trigger another sync, even if SQLite has not checkpointed.
+    guard.set_len(1)?;
     guard.set_modified(started)?;
+    if quiet {
+        eprintln!("\x1b[2mdone.\x1b[0m");
+    }
     if !quiet {
         println!(
             "Done! Vault: {}\nDatabase: {}\nIndex: {}",
@@ -197,6 +207,75 @@ pub fn run(out: &Path, quiet: bool) -> Result<()> {
             out.join("prompts.db").display(),
             out.join("vault/_index.md").display()
         );
+    }
+    Ok(())
+}
+
+fn stale(out: &Path) -> Result<bool> {
+    let db = out.join("prompts.db");
+    let last = if !db.is_file() {
+        SystemTime::UNIX_EPOCH
+    } else {
+        match fs::metadata(out.join(".sync.lock")) {
+            Ok(m) if m.len() == 1 => m.modified()?,
+            _ => db.metadata()?.modified()?,
+        }
+    };
+    let newer = |p: &Path| -> Result<bool> {
+        match p.metadata() {
+            Ok(meta) => Ok(meta.is_file() && meta.modified()? > last),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(false),
+            Err(e) => Err(e.into()),
+        }
+    };
+    if newer(&setting("HISTORY", home()?.join(".claude/history.jsonl")))? {
+        return Ok(true);
+    }
+    let codex = codex::Codex::new()?;
+    if let Some(dir) = &codex.root
+        && dir.is_dir()
+    {
+        for entry in fs::read_dir(dir)? {
+            let path = entry?.path();
+            let name = crate::basename(&path.to_string_lossy()).to_owned();
+            if (matches!(name.as_str(), "history.jsonl" | "session_index.jsonl")
+                || ((name.starts_with("thread_history_") || name.starts_with("state_"))
+                    && (name.ends_with(".sqlite") || name.ends_with(".sqlite-wal"))))
+                && newer(&path)?
+            {
+                return Ok(true);
+            }
+        }
+    }
+    if codex.dir.is_dir() {
+        for file in codex::rollouts(&codex.dir) {
+            if newer(file?.path())? {
+                return Ok(true);
+            }
+        }
+    }
+    for root in antigravity::roots()? {
+        let dir = root.join("conversations");
+        if !dir.is_dir() {
+            continue;
+        }
+        if newer(&root.join("conversation_summaries.db"))?
+            || newer(&root.join("conversation_summaries.db-wal"))?
+        {
+            return Ok(true);
+        }
+        for file in fs::read_dir(dir)? {
+            let path = file?.path();
+            if path.extension().is_some_and(|s| s == "db" || s == "db-wal") && newer(&path)? {
+                return Ok(true);
+            }
+        }
+    }
+    Ok(false)
+}
+pub fn refresh(out: &Path) -> Result<()> {
+    if stale(out)? {
+        run(out, true)?;
     }
     Ok(())
 }

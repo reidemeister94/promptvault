@@ -9,10 +9,13 @@ default-run = "promptvault"
 [dependencies]
 anyhow = "1"
 jiff = { version = "1", default-features = false, features = ["std"] }
+clap = { version = "4", default-features = false, features = ["std", "derive", "help", "usage", "error-context"] }
+csv = "1"
 percent-encoding = "2"
 prost = "0.14"
 regex = { version = "1", default-features = false, features = ["std", "perf", "unicode-case", "unicode-perl"] }
 rusqlite = { version = "0.44", default-features = false, features = ["bundled"] }
+serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 tempfile = "3"
 walkdir = "2"
