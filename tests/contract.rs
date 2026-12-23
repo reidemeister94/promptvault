@@ -335,3 +335,90 @@ fn sync_does_not_replace_unrelated_notes_or_publish_half_a_vault() {
     assert!(!v.command().arg("sync").output().unwrap().status.success());
     assert_eq!(fs::read_to_string(file).unwrap(), "This is a personal note");
 }
+
+#[test]
+fn ignores_tool_output_but_accepts_escaped_codex_events_and_old_schemas() {
+    let v = Vault::new();
+    v.write("codex/sessions/rollout-example.jsonl",r#"{"type":"session_meta","timestamp":"2026-07-09T11:53:20+02:00","payload":{"session_id":"older","cwd":"unix"}}
+{"type":"response_item","payload":{"type":"message","role":"developer","content":[{"type":"text","text":"noise"}]}}
+{"type":"event_msg","payload":{"type":"user_\u006dessage","message":"discarded duplicate"}}
+{"type":"event_msg","payload":{"type":"user_message","message":"discarded duplicate "}}
+{"type":"event_msg","payload":{"type":"item_completed","item":{"type":"UserMessage","content":[{"type":"text","text":"/skill "},{"type":"image"},{"type":"text","text":"argument"}]}}}"#);
+    v.write("codex/state_2.sqlite", "ignored version");
+    let state = Connection::open(v.path("codex/state_10.sqlite")).unwrap();
+    state.execute_batch("CREATE TABLE threads(id,cwd,source); INSERT INTO threads VALUES('x','other project','cli')").unwrap();
+    v.write(
+        "codex/history.jsonl",
+        r#"{"session_id":"x","text":"first"}
+{"session_id":"x","text":"second"}"#,
+    );
+    v.run(&["sync"]);
+    assert_eq!(
+        query(&v.db(), "SELECT prompt_text,timestamp,project FROM prompts ORDER BY session_id,seq"),
+        json!([
+            ["discarded duplicate", 1783590800000_i64, "unix"],
+            ["/skill argument", 1783590800000_i64, "unix"],
+            ["first", 0, "other project"],
+            ["second", 0, "other project"]
+        ])
+    );
+    assert_eq!(v.run(&["_fzf-lines", "--source", "codex"]).lines().count(), 2);
+    assert!(v.run(&["_fzf-lines", "--source", "antigravity"]).is_empty());
+}
+#[test]
+fn fts_literals_and_synonyms_are_safe_in_multiword_queries() {
+    let v = Vault::new();
+    v.write(
+        "history.jsonl",
+        r#"{"display":"debug file.txt and repair tests","timestamp":1,"sessionId":"a"}
+{"display":"run pytest --log-cli","timestamp":2,"sessionId":"b"}
+{"display":"repair a connection","timestamp":3,"sessionId":"c"}"#,
+    );
+    v.run(&["sync"]);
+    for (q, n) in
+        [("fix file.txt", 1), ("test", 2), ("/log-cl", 1), ("AND", 1), ("()^+/~", 0), ("fix", 2)]
+    {
+        let text = v.run(&["export", "--query", q, "--format", "json"]);
+        let items: Vec<Value> = serde_json::from_str(&text).unwrap();
+        assert_eq!(items.len(), n, "{q}");
+    }
+    assert!(!v.command().args(["list", "--date", "2024-02-31"]).output().unwrap().status.success());
+}
+#[test]
+fn equal_prefix_ids_and_user_commands_keep_distinct_files() {
+    let v = Vault::new();
+    v.write(
+        "history.jsonl",
+        r#"{"display":"/help me","sessionId":"12345678a","timestamp":1}
+{"display":"same","sessionId":"12345678a","timestamp":2}
+{"display":"same","sessionId":"12345678b","timestamp":2}
+{"display":"second","sessionId":"12345678b","timestamp":3}"#,
+    );
+    v.run(&["sync"]);
+    assert_eq!(
+        query(&v.db(), "SELECT COUNT(DISTINCT md_path),sum(prompt_count) FROM conversations"),
+        json!([[2, 3]])
+    );
+    for line in v.run(&["_fzf-lines"]).lines() {
+        let (file, rest) = line.split_once('\t').unwrap();
+        let body = fs::read_to_string(v.path("out/vault").join(file)).unwrap();
+        assert!(body.contains(rest.rsplit('\t').next().unwrap()));
+    }
+}
+
+#[test]
+fn unavailable_cache_keeps_marker_but_broken_archive_aborts_rebuild() {
+    let v = Vault::new();
+    v.write("history.jsonl",r#"{"display":"[Pasted text #1] [Pasted text #2] [Pasted text #3]","sessionId":"a","timestamp":1,"pastedContents":{"1":{"contentHash":"abcd"},"2":{"contentHash":"../abad"},"3":{"contentHash":"aaaa","content":"inline"}}}"#);
+    v.write("cache/abcd.txt/unreadable", "not a file");
+    v.write("abad.txt", "outside");
+    v.run(&["sync"]);
+    let sql = "SELECT prompt_text FROM prompts";
+    let expected = json!([["[Pasted text #1] [Pasted text #2] inline"]]);
+    assert_eq!(query(&v.db(), sql), expected);
+    v.write("out/pastes", "blocked");
+    fs::remove_dir_all(v.path("cache/abcd.txt")).unwrap();
+    v.write("cache/abcd.txt", "resolved");
+    assert!(!v.command().arg("sync").output().unwrap().status.success());
+    assert_eq!(query(&v.db(), sql), expected);
+}

@@ -29,7 +29,14 @@ impl Session {
     }
 }
 
-fn json_lines(path: &Path, strict: bool, mut visit: impl FnMut(Value) -> Result<()>) -> Result<()> {
+#[derive(PartialEq)]
+enum Log {
+    Claude,
+    Codex,
+    Rollout,
+}
+
+fn json_lines(path: &Path, kind: Log, mut visit: impl FnMut(Value) -> Result<()>) -> Result<()> {
     let mut input = BufReader::new(File::open(path)?);
     let mut buf = Vec::new();
     let mut line = 0;
@@ -39,12 +46,19 @@ fn json_lines(path: &Path, strict: bool, mut visit: impl FnMut(Value) -> Result<
             break;
         }
         line += 1;
+        // Skip tool output before allocating a JSON tree. Escaped keys still need decoding.
+        if kind == Log::Rollout
+            && let Ok(s) = std::str::from_utf8(&buf)
+            && !pattern!(r"session_meta|user_message|UserMessage|\\u").is_match(s)
+        {
+            continue;
+        }
         if buf.iter().all(u8::is_ascii_whitespace) {
             continue;
         }
         match serde_json::from_slice(&buf) {
             Ok(value) => visit(value).with_context(|| format!("{}:{line}", path.display()))?,
-            Err(err) if strict => {
+            Err(err) if kind == Log::Claude => {
                 return Err(err).with_context(|| format!("{}:{line}", path.display()));
             }
             Err(_) => continue,
@@ -64,7 +78,7 @@ fn claude(history: &Path, out: &Path, sessions: &mut Sessions) -> Result<()> {
     let root = home()?.join(".claude");
     let cache = setting("PASTE_CACHE", root.join("paste-cache"));
     let archive = out.join("pastes");
-    json_lines(history, true, |entry| {
+    json_lines(history, Log::Claude, |entry| {
         let id = entry["sessionId"].as_str().context("Missing sessionId")?;
         let display = entry["display"].as_str().context("Missing display")?;
         let mut text = String::new();
@@ -131,15 +145,23 @@ fn paste(info: &Value, cache: &Path, archive: &Path) -> Result<String> {
     };
     let name = format!("{hash}.txt");
     let saved = archive.join(&name);
-    match fs::read_to_string(&saved) {
-        Ok(s) if !s.trim().is_empty() => return Ok(s),
-        Err(e) if e.kind() != std::io::ErrorKind::NotFound => return Err(e.into()),
-        _ => {}
+    let archived = || match fs::read_to_string(&saved) {
+        Ok(text) => Ok(text),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(String::new()),
+        Err(e) => Err(anyhow::Error::from(e)),
+    };
+    let previous = archived()?;
+    if !previous.trim().is_empty() {
+        return Ok(previous);
     }
     let raw = match fs::read_to_string(cache.join(name)) {
         Ok(s) => s,
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(String::new()),
-        Err(e) => return Err(e.into()),
+        Err(e) => {
+            if e.kind() != std::io::ErrorKind::NotFound {
+                eprintln!("Warning: paste {hash} unavailable: {e}");
+            }
+            return archived();
+        }
     };
     if !raw.trim().is_empty() {
         private_dir(archive)?;

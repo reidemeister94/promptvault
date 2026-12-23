@@ -1,4 +1,4 @@
-use super::{Prompt, Session, Sessions, json_lines};
+use super::{Log, Prompt, Session, Sessions, json_lines};
 use crate::{home, reader, setting};
 use anyhow::Result;
 use jiff::Timestamp;
@@ -67,7 +67,7 @@ impl Codex {
             }
             let index = root.join("session_index.jsonl");
             if index.is_file() {
-                json_lines(&index, false, |r| {
+                json_lines(&index, Log::Codex, |r| {
                     if let (Some(id), Some(name)) = (r["id"].as_str(), r["thread_name"].as_str()) {
                         let m = meta.entry(id.into()).or_default();
                         if m.name.is_empty() {
@@ -88,7 +88,7 @@ impl Codex {
             }
             if fallback.is_file() {
                 let mut older = Sessions::new();
-                json_lines(&fallback, false, |r| {
+                json_lines(&fallback, Log::Codex, |r| {
                     if let (Some(id), Some(text)) = (r["session_id"].as_str(), r["text"].as_str())
                         && !sessions.contains_key(id)
                     {
@@ -141,7 +141,7 @@ fn rollout(path: &Path, sessions: &mut Sessions) -> Result<()> {
     let mut start = 0;
     let mut prompts = Vec::new();
     let mut sub = false;
-    json_lines(path, false, |r| {
+    json_lines(path, Log::Rollout, |r| {
         let p = &r["payload"];
         match r["type"].as_str() {
             Some("session_meta") => {
